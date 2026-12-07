@@ -1,0 +1,96 @@
+# 定向查找用的材料模板。词条用于定位证据，字段值仍由规则或人工确认。
+[profiles.general]
+label = "通用材料"
+fields = ["temperature", "duration", "pressure", "atmosphere", "nominal_formula", "phase", "space_group", "lattice_parameters"]
+
+[profiles.ferroelectric]
+label = "高熵铁电与弛豫铁电"
+fields = ["dielectric_constant", "energy_storage_density", "electric_field", "frequency", "measurement_temperature"]
+
+[profiles.superconductor]
+label = "超导材料"
+fields = ["critical_temperature", "critical_current_density", "oxygen_content", "measurement_conditions"]
+
+[profiles.cathode]
+label = "正极材料"
+fields = ["specific_capacity", "capacity_retention", "cycle_count", "measurement_conditions"]
+
+[fields.temperature]
+label = "工艺温度"
+terms = ["sintered", "calcined", "annealed", "heated", "烧结", "退火", "煅烧", "°C", "◦C", "℃"]
+
+[fields.duration]
+label = "工艺时长"
+terms = ["holding time", "for", "duration", "保温", "时长"]
+
+[fields.pressure]
+label = "压力"
+terms = ["pressure", "MPa", "pressed", "压力"]
+
+[fields.atmosphere]
+label = "气氛"
+terms = ["atmosphere", "argon", "oxygen", "vacuum", "in air", "气氛"]
+
+[fields.nominal_formula]
+label = "名义组成"
+terms = ["composition", "chemical formula", "nominal", "化学式", "组成"]
+
+[fields.phase]
+label = "物相"
+terms = ["phase", "XRD", "物相"]
+
+[fields.space_group]
+label = "空间群"
+terms = ["space group", "空间群"]
+
+[fields.lattice_parameters]
+label = "晶格参数"
+terms = ["lattice parameter", "lattice constant", "晶格参数"]
+
+[fields.dielectric_constant]
+label = "介电常数"
+terms = ["dielectric constant", "relative permittivity", "permittivity", "εr", "介电常数"]
+
+[fields.frequency]
+label = "测量频率"
+terms = ["frequency", "kHz", "MHz", "Hz", "频率"]
+
+[fields.measurement_temperature]
+label = "测量温度"
+terms = ["measurement temperature", "measured at", "测量温度"]
+
+[fields.energy_storage_density]
+label = "储能密度"
+terms = ["energy storage density", "energy density", "J/cm", "储能密度"]
+
+[fields.electric_field]
+label = "电场"
+terms = ["electric field", "kV/cm", "电场"]
+
+[fields.critical_temperature]
+label = "超导临界温度"
+terms = ["critical temperature", "transition temperature", "Tc", "超导临界温度"]
+
+[fields.critical_current_density]
+label = "临界电流密度"
+terms = ["critical current density", "Jc", "临界电流密度"]
+
+[fields.oxygen_content]
+label = "氧含量"
+terms = ["oxygen content", "oxygen deficiency", "氧含量", "氧亏损"]
+
+[fields.measurement_conditions]
+label = "测量条件"
+terms = ["measurement", "current density", "voltage window", "测量条件", "电压窗口"]
+
+[fields.specific_capacity]
+label = "比容量"
+terms = ["specific capacity", "mAh/g", "mAh g", "比容量"]
+
+[fields.capacity_retention]
+label = "容量保持率"
+terms = ["capacity retention", "保持率"]
+
+[fields.cycle_count]
+label = "循环次数"
+terms = ["cycle", "cycles", "cycling", "循环"]

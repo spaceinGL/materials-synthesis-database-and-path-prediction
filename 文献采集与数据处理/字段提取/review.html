@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>文献字段复核</title>
+<style>
+  :root { color-scheme: light; font: 14px/1.55 system-ui,sans-serif; color: #182a28; background: #f0f4f2; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  header { padding: 1rem 1.5rem; background: #193c35; color: #fff; display: flex; gap: 1.5rem; align-items: baseline; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 1.35rem; }
+  h2 { margin: 0 0 .55rem; font-size: 1.03rem; }
+  main { display: grid; grid-template-columns: minmax(250px, 1fr) minmax(320px, 1.8fr) minmax(285px, 1fr); gap: 1rem; margin: 1rem; align-items: start; }
+  section, aside, article { background: white; border: 1px solid #ccd9d4; border-radius: .65rem; padding: .9rem; min-width: 0; }
+  input, button, select, textarea { font: inherit; min-width: 0; border: 1px solid #a6b9b1; border-radius: .32rem; padding: .42rem .5rem; background: white; color: inherit; }
+  label { display: block; margin: .55rem 0; }
+  label > :is(input, select, textarea) { display: block; width: 100%; margin-top: .22rem; }
+  label > input[type=checkbox] { display: inline; width: auto; }
+  button { cursor: pointer; }
+  button.primary { background: #266356; border-color: #266356; color: white; }
+  button:focus-visible, :is(input, textarea, select):focus-visible, a:focus-visible { outline: 2px solid #137b70; outline-offset: 2px; }
+  iframe { border: 0; width: 100%; height: max(420px, 56vh); margin-top: .5rem; background: #e0e8e4; }
+  textarea { resize: vertical; }
+  #page-text { width: 100%; min-height: 10rem; }
+  #hits, #blocks, #issues, #history { max-height: 24rem; overflow-y: auto; }
+  .row { display: flex; gap: .45rem; align-items: center; flex-wrap: wrap; margin: .45rem 0; }
+  .item { width: 100%; margin: .25rem 0; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; }
+  .quiet { color: #49635c; font-size: .9rem; }
+  .error { color: #9a2924; }
+  [hidden] { display: none !important; }
+  summary { cursor: pointer; }
+  @media(max-width: 1030px) { main { grid-template-columns: minmax(235px, 1fr) minmax(300px, 2fr); } article { grid-column: 1/-1; } }
+  @media(max-width: 640px) { main { display: block; margin: .6rem; } main > * { margin-bottom: .7rem; } }
+</style>
+<header><h1>文献字段复核</h1><span role="status" id="status">读取文献库…</span></header>
+<main>
+<aside>
+  <h2>文献与定向查找</h2>
+  <label>定位论文<input id="filter" placeholder="题名、DOI 或文件标识"></label>
+  <label>选择 PDF<select id="files"></select></label>
+  <details>
+    <summary>导入本地 PDF</summary>
+    <label>PDF 文件<input id="upload" type="file" accept="application/pdf,.pdf"></label>
+    <label>所属文献标识或 DOI（可留空）<input id="upload-doc"></label>
+    <label>文件用途<select id="upload-role"><option value="main">正文</option><option value="supplement">补充材料</option></select></label>
+    <button type="button" id="upload-submit">导入并提取</button>
+  </details>
+  <label>材料模板<select id="profile"></select></label>
+  <label>目标字段<select id="target-field"></select></label>
+  <label>自定义词条，用 | 分隔<input id="terms" placeholder="permittivity | εr"></label>
+  <button type="button" id="search" class="primary">查找证据</button>
+  <div id="hits"></div>
+  <details><summary>本文件待复核</summary><div id="issues"></div></details>
+</aside>
+<section>
+  <h2>原文与现有片段</h2>
+  <div class="row"><label for="page">PDF 页码</label><select id="page"></select><a id="open-pdf" target="_blank" rel="noopener">在新标签打开 PDF</a></div>
+  <iframe title="原始 PDF"></iframe>
+  <label for="page-text">可选中的页文本</label>
+  <textarea id="page-text" readonly aria-describedby="selection-note"></textarea>
+  <div class="row"><button type="button" id="use-selection">引用选中文字</button><small id="selection-note">图表可在右侧填写表号、行列或图号。</small></div>
+  <details open><summary>自动定位的片段</summary><div id="blocks"></div></details>
+  <details><summary>人工操作历史</summary><div id="history"></div></details>
+</section>
+<article>
+  <h2>保存人工判断</h2>
+  <form id="form">
+    <label>操作<select id="action" name="action"><option value="add">补录字段</option><option value="replace">修订自动字段</option><option value="reassign">修正自动片段归属</option><option value="confirm">确认自动片段</option><option value="exclude">排除自动片段</option><option value="reset">恢复自动判定</option></select></label>
+    <p class="quiet" id="selected-block">修正或确认前，先在中栏点选一个自动片段。</p>
+    <input type="hidden" name="target">
+    <input type="hidden" name="page">
+    <input type="hidden" name="start">
+    <div id="assignment">
+      <div class="two">
+        <label>样品标识<input name="sample_id" placeholder="TSS"></label>
+        <label>实验或路线标识<input name="experiment_id" placeholder="TSS-01"></label>
+        <label>步骤标识<input name="step_id" placeholder="heating-01"></label>
+        <label>工序<select name="operation" id="operation"></select></label>
+      </div>
+      <label>原文引文<textarea name="quote" rows="3"></textarea></label>
+      <label>图表或区域定位<input name="locator" placeholder="例如 Table 2，BZT 行，εr 列"></label>
+    </div>
+    <div id="manual-field">
+      <label id="existing-field">要修订的原观测<select name="observation_index" id="observation-index"></select></label>
+      <label>字段<select name="field" id="field"></select></label>
+      <div class="two"><label>读数<input name="value"></label><label>原始单位<input name="unit"></label></div>
+      <label>条件<input name="conditions" placeholder="例如 1 kHz，25 °C"></label>
+      <label><input type="checkbox" name="qualified"> 范围、约数或带限定符</label>
+    </div>
+    <label>判断依据或修订理由<textarea name="reason" required rows="2"></textarea></label>
+    <button class="primary" type="submit">保存并刷新清洗结果</button>
+  </form>
+  <label>人工记录编号（撤回补录时使用）<input id="undo-id" inputmode="numeric"></label>
+  <button id="undo" type="button">撤回指定补录记录</button>
+</article>
+</main>
+<script>
+  // 所有题录、PDF 文本和提示都作为纯文本显示，数据写入走本地服务。
+  const $ = id => document.getElementById(id), form = $('form');
+  const field = name => form.elements.namedItem(name);
+  const state = { file: '', page: 1, files: [], issues: [], request: 0, pageRequest: 0 };
+  const url = (path, query = {}) => path + '?' + new URLSearchParams(query);
+  async function api(path, query, options) {
+    const response = await fetch(url(path, query), options);
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || '请求失败');
+    return result;
+  }
+  function status(message, error = false) {
+    $('status').textContent = message;
+    $('status').classList.toggle('error', error);
+  }
+  async function act(operation) {
+    try { await operation(); } catch (error) { status(error.message, true); }
+  }
+  function options(select, rows, picked) {
+    select.replaceChildren(...rows.map(([value, text]) => new Option(text, value, false, value === picked)));
+  }
+  function item(container, label, action) {
+    const element = document.createElement(action ? 'button' : 'p');
+    element.textContent = label;
+    element.className = 'item';
+    if (action) { element.type = 'button'; element.onclick = () => act(action); }
+    container.append(element);
+  }
+  function listFiles() {
+    const q = $('filter').value.trim().toLowerCase();
+    options($('files'), state.files.filter(f => [f.id, f.title, f.doi].join(' ').toLowerCase().includes(q))
+      .map(f => [f.id, (f.title || f.id) + ' · ' + f.id]), state.file);
+  }
+  function listFields() {
+    const { profiles, fields } = state.templates;
+    const names = [...new Set([...profiles[$('profile').value].fields, ...profiles.general.fields])];
+    options($('target-field'), names.map(key => [key, fields[key].label]), $('target-field').value);
+    options($('field'), Object.entries(fields).map(([key,value]) => [key,value.label]), $('target-field').value);
+  }
+  async function loadLibrary(wanted) {
+    const library = await api('/api/library');
+    Object.assign(state, library);
+    options($('profile'), Object.entries(library.templates.profiles).map(([key,val]) => [key,val.label]), $('profile').value || 'ferroelectric');
+    options($('operation'), library.operations.map(key => [key,key]), $('operation').value || 'measurement');
+    listFields();
+    state.file = wanted || state.files[0]?.id || '';
+    listFiles();
+    if (state.file) await documentView(state.file);
+    else status('文献库暂无 PDF。可从左侧导入。');
+  }
+  async function showPage(number) {
+    const file = state.file, request = ++state.pageRequest;
+    const page = Number(number) || 1;
+    const href = url('/pdf', {file}) + '#page=' + page;
+    state.page = page;
+    $('open-pdf').href = href;
+    document.querySelector('iframe').src = href;
+    $('page').value = String(page);
+    field('page').value = page;
+    field('quote').value = '';
+    field('start').value = '';
+    const result = await api('/api/page', {file, page});
+    if (file === state.file && request === state.pageRequest) $('page-text').value = result.text;
+  }
+  async function documentView(file, preservePage = false) {
+    const request = ++state.request;
+    state.file = file;
+    const previousPage = preservePage ? state.page : 1;
+    const profile = state.files.find(row => row.id === file)?.profile;
+    if (!preservePage && profile && state.templates.profiles[profile]) {
+      $('profile').value = profile;
+      listFields();
+    }
+    field('target').value = '';
+    state.observations = [];
+    options($('observation-index'), []);
+    $('selected-block').textContent = '修正或确认前，先在中栏点选一个自动片段。';
+    const doc = await api('/api/document', {file});
+    if (request !== state.request) return;
+    $('hits').replaceChildren();
+    $('blocks').replaceChildren();
+    $('history').replaceChildren();
+    $('issues').replaceChildren();
+    options($('page'), (doc.pages.length ? doc.pages : [1]).map(n => [n, n]));
+    await showPage(doc.pages.includes(previousPage) ? previousPage : doc.pages[0] || 1);
+    if (request !== state.request) return;
+    for (const [index, block] of doc.blocks.entries()) {
+      const binding = doc.bindings[index]?.sample_evidence?.quote || '待确认';
+      item($('blocks'), '第 ' + block.page + ' 页 · ' + block.sample_id + ' · ' + block.operation +
+        (block.blocked ? ' · 路线待核' : '') + '\n' + block.block_quote + '\n归属证据：' + binding, async () => {
+          await showPage(block.page);
+          field('target').value = block.block_id;
+          state.observations = block.observations;
+          options($('observation-index'), state.observations.map((obs,i) => [i, obs.field + ' · ' + obs.raw_value + ' ' + (obs.unit_raw || '')]));
+          field('action').value = 'reassign';
+          for (const name of ['sample_id','experiment_id','step_id','operation']) field(name).value = block[name];
+          field('quote').value = block.block_quote;
+          $('selected-block').textContent = block.sample_id + ' · ' + block.step_id + ' · 第 ' + block.page + ' 页';
+          showAction();
+        });
+    }
+    for (const entry of doc.annotations) {
+      item($('history'), '#' + entry.id + ' ' + entry.action + ' · ' + entry.payload.reason);
+    }
+    for (const problem of state.issues.filter(issue => issue.file_id === file || issue.subject === file)) {
+      item($('issues'), problem.code + (problem.page ? ' · 第 ' + problem.page + ' 页' : '') +
+        (problem.quote ? '\n' + problem.quote : ''), problem.page ? () => showPage(problem.page) : null);
+    }
+    if (!doc.blocks.length) item($('blocks'), '当前无自动片段。可以按字段查找并补录。');
+    status(doc.pages.length ? '已打开 ' + file : 'PDF 尚未解析，运行 extract 后可查找文本。');
+  }
+  function showAction() {
+    const name = field('action').value;
+    $('assignment').hidden = !['add','replace','reassign'].includes(name);
+    $('manual-field').hidden = !['add','replace'].includes(name);
+    $('existing-field').hidden = name !== 'replace';
+    if (name === 'replace') selectObservation();
+  }
+  function selectObservation() {
+    const obs = state.observations?.[Number($('observation-index').value)];
+    if (!obs) return;
+    field('field').value = obs.field;
+    field('quote').value = obs.evidence.quote;
+    field('start').value = obs.evidence.start ?? '';
+    field('value').value = obs.raw_value;
+    field('unit').value = obs.unit_raw || '';
+  }
+  $('filter').oninput = listFiles;
+  $('files').onchange = () => act(() => documentView($('files').value));
+  $('page').onchange = () => act(() => showPage($('page').value));
+  $('profile').onchange = listFields;
+  $('action').onchange = showAction;
+  $('observation-index').onchange = selectObservation;
+  field('quote').oninput = () => { field('start').value = ''; };
+  $('use-selection').onclick = () => {
+    const text = $('page-text'), start = text.selectionStart, end = text.selectionEnd;
+    const selected = text.value.slice(start,end), excerpt = selected.trim();
+    if (!excerpt) return status('请先在页文本框中选中文字', true);
+    field('quote').value = excerpt;
+    // SQLite/Python 的位置以 Unicode 字符计算，浏览器选区以 UTF-16 计算。
+    field('start').value = Array.from(text.value.slice(0, start) + selected.slice(0, selected.indexOf(excerpt))).length;
+  };
+  $('search').onclick = () => act(async () => {
+    const file = state.file;
+    if (!file) throw new Error('请先选择 PDF');
+    const hits = await api('/api/find', {file, field: $('target-field').value, words: $('terms').value});
+    if (file !== state.file) return;
+    $('hits').replaceChildren();
+    for (const result of hits) item($('hits'), '第 ' + result.page + ' 页 · ' + result.term + '\n' + result.quote, async () => {
+      await showPage(result.page);
+      const text = $('page-text'), characters = Array.from(text.value);
+      text.setSelectionRange(characters.slice(0,result.start).join('').length, characters.slice(0,result.end).join('').length);
+      text.focus();
+    });
+    if (!hits.length) item($('hits'), '没有命中。可换词或在 PDF 中定位图表。');
+    $('field').value = $('target-field').value;
+  });
+  $('upload-submit').onclick = () => act(async () => {
+    const file = $('upload').files[0];
+    if (!file) throw new Error('请选择 PDF 文件');
+    status('正在导入并提取…');
+    const result = await api('/api/import', {name:file.name, doc:$('upload-doc').value, role:$('upload-role').value}, {method:'POST', body:file});
+    $('filter').value = '';
+    await loadLibrary(result.file_id);
+  });
+  form.onsubmit = event => {
+    event.preventDefault();
+    act(async () => {
+      if (!state.file) throw new Error('请先选择 PDF');
+      const data = Object.fromEntries(new FormData(form));
+      data.file = state.file;
+      data.qualified = field('qualified').checked;
+      const result = await api('/api/annotation', {}, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(data)});
+      const file = state.file;
+      const library = await api('/api/library');
+      state.issues = library.issues;
+      if (file === state.file) await documentView(file, true);
+      field('reason').value = '';
+      status('已保存人工记录 #' + result.annotation + '，清洗结果 ' + result.counts[0] + ' 项');
+    });
+  };
+  $('undo').onclick = () => act(async () => {
+    const reason = field('reason').value.trim();
+    if (!reason || !$('undo-id').value.trim()) throw new Error('请填写记录编号与撤回理由');
+    const result = await api('/api/annotation', {}, {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({file:state.file, action:'withdraw', annotation_id:$('undo-id').value, reason})});
+    await documentView(state.file, true);
+    status('撤回已保存为记录 #' + result.annotation);
+  });
+  showAction();
+  act(loadLibrary);
+</script>
+</html>
