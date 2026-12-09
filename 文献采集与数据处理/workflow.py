@@ -37,6 +37,11 @@ CREATE TABLE IF NOT EXISTS run_candidates (
     run_id INTEGER NOT NULL REFERENCES runs(id), doc_id TEXT NOT NULL REFERENCES documents(id),
     profile TEXT NOT NULL, PRIMARY KEY(run_id, doc_id)
 );
+CREATE TABLE IF NOT EXISTS fulltext_results (
+    run_id INTEGER NOT NULL, doc_id TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL,
+    PRIMARY KEY(run_id, doc_id),
+    FOREIGN KEY(run_id, doc_id) REFERENCES run_candidates(run_id, doc_id)
+);
 CREATE TABLE IF NOT EXISTS pages (
     file_id TEXT NOT NULL REFERENCES files(id), number INTEGER NOT NULL, raw_text TEXT NOT NULL,
     text TEXT NOT NULL, PRIMARY KEY(file_id, number)

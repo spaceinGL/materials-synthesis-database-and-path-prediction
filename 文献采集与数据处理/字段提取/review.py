@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from workflow import ROOT, connect, file_path, file_rows, load, pack
+from workspaces import DEFAULT_WORKSPACE
 from 文献采集.library import import_pdf, migrate_v1
 from 字段提取.extract import OPERATIONS
 from 字段提取.processing import annotate, fields, locate, page_rows, process_files
@@ -19,6 +20,7 @@ PAGE = Path(__file__).with_name("review.html")
 
 def handler_for(root=ROOT):
     state = root / "workflow.sqlite"
+    workspace = DEFAULT_WORKSPACE if root == ROOT else root.name
     writes = threading.Lock()
 
     class ReviewHandler(BaseHTTPRequestHandler):
@@ -87,7 +89,7 @@ def handler_for(root=ROOT):
                     if route == "/api/library":
                         rows = file_rows(db)
                         issues = list(queue(db))
-                        return self.json_reply({"files": rows, "issues": issues, "templates": fields(),
+                        return self.json_reply({"workspace": workspace, "files": rows, "issues": issues, "templates": fields(),
                                                 "operations": sorted(OPERATIONS)})
                     if route not in {"/pdf", "/api/document", "/api/page", "/api/find"}:
                         self.send_error(404)
@@ -163,11 +165,12 @@ def server(port=8765, root=ROOT):
 
 def serve(port=8765, launch=True, root=ROOT):
     with connect(root / "workflow.sqlite") as db:
-        if not db.execute("SELECT 1 FROM documents LIMIT 1").fetchone():
+        if root == ROOT and not db.execute("SELECT 1 FROM documents LIMIT 1").fetchone():
             migrate_v1(db, root)
     with server(port, root) as httpd:
         url = f"http://127.0.0.1:{httpd.server_port}/"
-        print(f"本地字段复核工作台 {url}（Ctrl+C 退出）", flush=True)
+        workspace = DEFAULT_WORKSPACE if root == ROOT else root.name
+        print(f"本地字段复核工作台 {url}（工作区 {workspace}，Ctrl+C 退出）", flush=True)
         if launch:
             webbrowser.open(url)
         httpd.serve_forever()

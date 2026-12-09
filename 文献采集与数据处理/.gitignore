@@ -1,0 +1,11 @@
+/.workspaces/
+/.venv/
+__pycache__/
+*.py[cod]
+.DS_Store
+
+/workflow.sqlite
+/workflow.sqlite-*
+/文献采集/pdfs/
+/数据清洗/清洗结果.csv
+/数据清洗/待复核.csv

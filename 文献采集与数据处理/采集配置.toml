@@ -1,16 +1,21 @@
 # python pipeline.py run --config 采集配置.toml
-# 更换材料时修改检索式及字段模板。交互运行直接输入 python pipeline.py run。
+# 更换材料时修改检索式。交互运行直接输入 python pipeline.py run。
 queries = ['"high entropy" AND (ferroelectric OR relaxor)']
-# 如已配置 Semantic Scholar 密钥，可在 sources 中加入 "semantic-scholar"。
-sources = ["openalex", "crossref"]
+# sources 省略时选择全部来源。指定子集可取消下面一行注释。
+# sources = ["openalex", "semantic-scholar", "crossref", "web-of-science", "scopus", "sciencedirect"]
+# 也可用 "elsevier" 同时选择 scopus 和 sciencedirect。
 since = "2015-01-01"
 # until 缺省时使用当天。日期加引号。
 max_candidates = 50
 max_pdfs = 10
-profile = "ferroelectric"
+profile = "ferroelectric" # 复核工作台的默认材料模板
 articles_only = false
 ocr = false
 
 # 各库语法可独立配置。Semantic Scholar 相关性检索使用普通文本。
 [provider_queries]
 semantic-scholar = ["high entropy ferroelectric relaxor ceramic synthesis"]
+# WoS 支持保留字段标签和布尔式，也可直接使用上面的通用检索式。
+# web-of-science = ['TS=("high entropy" AND (ferroelectric OR relaxor))']
+# scopus = ['TITLE-ABS-KEY("high entropy" AND (ferroelectric OR relaxor))']
+# sciencedirect = ['"high entropy" AND (ferroelectric OR relaxor)']

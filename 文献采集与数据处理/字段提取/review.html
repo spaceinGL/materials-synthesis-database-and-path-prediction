@@ -33,7 +33,7 @@
   @media(max-width: 1030px) { main { grid-template-columns: minmax(235px, 1fr) minmax(300px, 2fr); } article { grid-column: 1/-1; } }
   @media(max-width: 640px) { main { display: block; margin: .6rem; } main > * { margin-bottom: .7rem; } }
 </style>
-<header><h1>文献字段复核</h1><span role="status" id="status">读取文献库…</span></header>
+<header><h1>文献字段复核 <span id="workspace"></span></h1><span role="status" id="status">读取文献库…</span></header>
 <main>
 <aside>
   <h2>文献与定向查找</h2>
@@ -137,6 +137,7 @@
   }
   async function loadLibrary(wanted) {
     const library = await api('/api/library');
+    $('workspace').textContent = '· ' + library.workspace;
     Object.assign(state, library);
     options($('profile'), Object.entries(library.templates.profiles).map(([key,val]) => [key,val.label]), $('profile').value || 'ferroelectric');
     options($('operation'), library.operations.map(key => [key,key]), $('operation').value || 'measurement');
