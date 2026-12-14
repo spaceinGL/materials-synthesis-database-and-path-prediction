@@ -11,7 +11,7 @@ from typing import Any
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from 文献采集.collect import VERSION_ROOT, read_jsonl, sha256, write_jsonl
+from 文献采集.collect import legacy_root, read_jsonl, sha256, write_jsonl
 
 
 NUM = r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)"
@@ -551,9 +551,10 @@ def main():
     command.set_defaults(handler=extract)
     args = cli.parse_args()
     try:
-        args.work = VERSION_ROOT / "字段提取"
+        root = legacy_root()
+        args.work = root / "字段提取"
         if args.command == "parse" and args.assets is None:
-            args.assets = VERSION_ROOT / "文献采集" / "assets.jsonl"
+            args.assets = root / "文献采集" / "assets.jsonl"
         if args.command == "extract" and args.blocks is None:
             args.blocks = args.work / "blocks.auto.jsonl"
         args.handler(args)

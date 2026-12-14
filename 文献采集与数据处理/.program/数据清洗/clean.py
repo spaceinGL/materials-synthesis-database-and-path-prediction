@@ -13,7 +13,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from 字段提取.extract import NUM, compact
-from 文献采集.collect import VERSION_ROOT, read_jsonl, write_jsonl
+from 文献采集.collect import legacy_root, read_jsonl, write_jsonl
 
 
 def normalize(item):
@@ -110,9 +110,10 @@ def main():
     cli.add_argument("--input", type=Path, help="覆盖该批次的默认 extracted.jsonl")
     args = cli.parse_args()
     try:
-        args.work = VERSION_ROOT / "数据清洗"
+        root = legacy_root()
+        args.work = root / "数据清洗"
         if args.input is None:
-            args.input = VERSION_ROOT / "字段提取" / "extracted.jsonl"
+            args.input = root / "字段提取" / "extracted.jsonl"
         clean(args)
     except (OSError, ValueError, KeyError) as error:
         cli.exit(1, f"clean: {error}\n")

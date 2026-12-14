@@ -6,7 +6,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from workflow import ROOT, issue, load, pack
+from workflow import issue, load, pack
 from 字段提取.processing import observations
 from 数据清洗.clean import clean_records
 
@@ -56,7 +56,7 @@ def queue(db):
                "quote": source.get("quote") or (detail.get("evidence") or {}).get("quote")}
 
 
-def rebuild(db, root=ROOT):
+def rebuild(db, root):
     records, issues = clean_records(observations(db))
     db.execute("DELETE FROM cleaned")
     db.execute("DELETE FROM issues WHERE stage='clean'")

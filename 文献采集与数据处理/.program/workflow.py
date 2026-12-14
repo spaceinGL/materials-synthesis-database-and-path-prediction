@@ -6,8 +6,8 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
-DATABASE = ROOT / "workflow.sqlite"
+ROOT = Path(__file__).resolve().parent.parent
+DATABASE = Path(".state") / "workflow.sqlite"
 
 # 同一 DOI 只占一条文献记录。同一论文可关联多个来源、附件和文件版本。
 SCHEMA = """
@@ -80,9 +80,10 @@ def stable_id(*parts):
 
 
 @contextmanager
-def connect(path=DATABASE):
+def connect(path, *, create=False):
     """每次调用独立连接，允许命令行和本地复核同时读取结果。"""
-    db = sqlite3.connect(path, timeout=20)
+    mode = "rwc" if create else "rw"
+    db = sqlite3.connect(path.resolve().as_uri() + "?mode=" + mode, uri=True, timeout=20)
     try:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
@@ -109,5 +110,8 @@ def file_rows(db, ids=None):
     return [dict(row) for row in rows if ids is None or row["id"] in ids]
 
 
-def file_path(row, root=ROOT):
-    return root / row["path"]
+def file_path(row, root):
+    path = root / row["path"]
+    if not path.resolve().is_relative_to((root / "文献采集").resolve()):
+        raise ValueError("PDF 文件不在当前工作区的文献目录")
+    return path

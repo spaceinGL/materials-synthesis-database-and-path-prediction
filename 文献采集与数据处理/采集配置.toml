@@ -1,5 +1,6 @@
-# python pipeline.py run --config 采集配置.toml
-# 更换材料时修改检索式。交互运行直接输入 python pipeline.py run。
+# 可选的批量运行示例。网页工作台无需修改此文件。
+# python pipeline.py run --config 采集配置.toml --dry-run
+# 更换材料时同时检查下方的 provider_queries。密钥请在工作台或环境变量中提供。
 queries = ['"high entropy" AND (ferroelectric OR relaxor)']
 # sources 省略时选择全部来源。指定子集可取消下面一行注释。
 # sources = ["openalex", "semantic-scholar", "crossref", "web-of-science", "scopus", "sciencedirect"]
@@ -9,7 +10,7 @@ since = "2015-01-01"
 max_candidates = 50
 max_pdfs = 10
 profile = "ferroelectric" # 复核工作台的默认材料模板
-articles_only = false
+publication_types = [] # 空列表不限类型。多选示例 ["journal", "preprint"]
 ocr = false
 
 # 各库语法可独立配置。Semantic Scholar 相关性检索使用普通文本。

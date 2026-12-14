@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>文献采集与数据处理</title>
+<style>
+  :root { color-scheme: light; font: 14px/1.55 system-ui,sans-serif; color: #182a28; background: #f0f4f2; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  header { background: #193c35; color: #fff; padding: 1.15rem clamp(1rem, 4vw, 3rem) 0; }
+  .identity, .section-head { display: flex; align-items: center; justify-content: space-between; gap: .65rem 1.4rem; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 1.4rem; letter-spacing: .02em; }
+  h2 { margin: 0 0 .55rem; font-size: 1.03rem; }
+  main { max-width: 1680px; margin: 0 auto; padding: 1.25rem clamp(.8rem, 3vw, 2.6rem) 2rem; }
+  .review-grid { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(300px, 1.8fr) minmax(270px, 1fr); gap: 1rem; align-items: start; }
+  section, aside, article { background: white; border: 1px solid #ccd9d4; border-radius: .65rem; padding: .9rem; min-width: 0; }
+  input, button, select, textarea { font: inherit; min-width: 0; border: 1px solid #a6b9b1; border-radius: .32rem; padding: .42rem .5rem; background: white; color: inherit; }
+  select { min-height: 2.35rem; }
+  ::placeholder { color: #667b73; opacity: 1; }
+  label { display: block; margin: .55rem 0; }
+  label > :is(input, select, textarea) { display: block; width: 100%; margin-top: .22rem; }
+  label > input[type=checkbox] { display: inline; width: auto; }
+  button { cursor: pointer; }
+  button.primary { background: #266356; border-color: #266356; color: white; }
+  button:not(:disabled):hover { box-shadow: inset 0 0 0 2px #26635622; }
+  button:disabled { opacity: .55; cursor: default; }
+  button:focus-visible, :is(input, textarea, select):focus-visible, a:focus-visible { outline: 2px solid #137b70; outline-offset: 2px; }
+  iframe { border: 0; width: 100%; height: max(420px, 56vh); margin-top: .5rem; background: #e0e8e4; }
+  textarea { resize: vertical; }
+  #page-text { width: 100%; min-height: 10rem; }
+  #hits, #blocks, #issues, #history { max-height: 24rem; overflow-y: auto; }
+  .row { display: flex; gap: .45rem; align-items: center; flex-wrap: wrap; margin: .45rem 0; }
+  .item { width: 100%; margin: .25rem 0; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; }
+  .quiet { color: #49635c; font-size: .9rem; }
+  .error { color: #9a2924; }
+  a { color: #1b6357; }
+  .workspace { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; max-width: 100%; }
+  .workspace label { color: #d4e7df; margin: 0 .2rem 0 0; }
+  .workspace select { max-width: min(19rem, 65vw); min-width: 9rem; color: #193c35; font-weight: 600; }
+  .workspace button { background: transparent; color: #f3faf6; border-color: #ffffff55; padding-inline: .8rem; }
+  .workspace button:hover { background: #ffffff18; }
+  .workspace :focus-visible { outline-color: #d4e7df; }
+  dialog { width: min(30rem, 94vw); padding: 1.5rem; color: inherit; border: none; border-radius: .8rem; box-shadow: 0 16px 50px #193c3533; overflow-wrap: anywhere; }
+  dialog::backdrop { background: #0c231e73; }
+  dialog h2 { font-size: 1.22rem; }
+  dialog .row { justify-content: end; margin: 1rem 0 0; }
+  #workspace-error:empty { display: none; }
+  #workspace-stale { background: #fff1d8; color: #673c0e; padding: .6rem clamp(1rem, 4vw, 3rem); }
+  .stages { display: flex; gap: .3rem; flex-wrap: wrap; margin-top: .9rem; }
+  .stages a { padding: .66rem .95rem; border-radius: .48rem .48rem 0 0; color: #e1efea; text-decoration: none; }
+  .stages a[aria-current="page"] { background: #f0f4f2; color: #193c35; font-weight: 700; }
+  .activity { padding: .55rem clamp(1rem, 4vw, 3rem); background: #e6eeea; color: #284e43; display: flex; align-items: center; gap: .6rem 1.4rem; flex-wrap: wrap; }
+  .activity .error { color: #8f2722; }
+  #job-status { font-weight: 650; }
+  .titlebar { margin-bottom: 1rem; }
+  .titlebar h2 { font-size: 1.4rem; margin: 0; }
+  #overview { color: #49635c; font-size: .9rem; }
+  .collection-grid { display: grid; grid-template-columns: minmax(19rem, 1fr) minmax(0, 2.1fr); gap: 1rem; align-items: start; }
+  .stack { display: grid; gap: 1rem; min-width: 0; }
+  .sources { padding: .45rem .65rem; border: 1px solid #ccd9d4; border-radius: .35rem; margin: .65rem 0; }
+  .sources label { margin: .15rem 0; }
+  .criteria { padding-bottom: .65rem; border-bottom: 1px solid #e6eeea; margin-bottom: .75rem; }
+  .table-scroll { overflow: auto; max-height: 36rem; margin: .5rem -.1rem 0; }
+  table { width: 100%; border-collapse: collapse; font-size: .94rem; }
+  th, td { padding: .62rem .5rem; border-bottom: 1px solid #e1eae6; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  th { background: #eef4f0; position: sticky; top: 0; z-index: 1; white-space: nowrap; color: #284e43; }
+  td p { margin: .25rem 0; }
+  td small { display: block; }
+  .table-actions { display: flex; gap: .38rem; flex-wrap: wrap; min-width: 8rem; }
+  .table-actions :is(button, select) { font-size: .87rem; }
+  .cell-title { font-weight: 650; min-width: 8rem; }
+  .downloads a { border: 1px solid #a6b9b1; background: white; padding: .42rem .68rem; border-radius: .32rem; text-decoration: none; }
+  .review-controls { margin: .7rem 0; padding-block: .45rem; border-block: 1px solid #e1eae6; }
+  .review-controls label { margin: .25rem 0; }
+  .review-grid #open-pdf:not([href]) { color: #49635c; }
+  [hidden] { display: none !important; }
+  summary { cursor: pointer; }
+  @media(max-width: 1030px) { .review-grid { grid-template-columns: minmax(235px, 1fr) minmax(300px, 2fr); } .review-grid article { grid-column: 1/-1; } }
+  @media(max-width: 800px) { .collection-grid { grid-template-columns: 1fr; } }
+  @media(max-width: 620px) { .review-grid { grid-template-columns: 1fr; } .stages a { padding-inline: .65rem; } }
+  @media(max-width: 520px) { .workspace { width: 100%; } .workspace select { flex: 1; min-width: 5rem; } .workspace button { padding-inline: .45rem; } }
+</style>
+<header>
+  <div class="identity">
+    <h1>文献采集与数据处理</h1>
+    <div class="workspace">
+      <label for="workspace">工作区</label>
+      <select id="workspace" title="切换工作区" data-write disabled></select>
+      <button type="button" id="workspace-new" data-write disabled>新建</button>
+      <button type="button" id="workspace-rename" data-write disabled>重命名</button>
+    </div>
+  </div>
+  <nav class="stages" aria-label="处理阶段">
+    <a href="#collect" data-stage="collect">文献采集</a>
+    <a href="#extract" data-stage="extract">字段提取</a>
+    <a href="#clean" data-stage="clean">数据清洗</a>
+  </nav>
+</header>
+<dialog id="workspace-dialog" aria-labelledby="workspace-title" aria-describedby="workspace-note">
+  <form id="workspace-form" autocomplete="off">
+    <h2 id="workspace-title"></h2>
+    <p id="workspace-note"></p>
+    <div id="workspace-input">
+      <label>工作区名称<input id="workspace-name" maxlength="64" required placeholder="例如 镍基超导" aria-describedby="workspace-hint"></label>
+      <p class="quiet" id="workspace-hint">以中文、字母或数字开头，可含下划线和连字符，最多 64 个字符。</p>
+    </div>
+    <p class="quiet">操作后将刷新页面，未提交的表单内容会清空。</p>
+    <p class="error" id="workspace-error" role="alert"></p>
+    <div class="row">
+      <button type="button" id="workspace-cancel">取消</button>
+      <button type="submit" class="primary" id="workspace-submit"></button>
+    </div>
+  </form>
+</dialog>
+<div id="workspace-stale" role="alert" hidden>
+  工作区已变更，此页已停止写入。请先复制需要保留的内容。
+  <button id="workspace-reload" type="button">加载当前工作区</button>
+</div>
+<div class="activity"><span id="overview"></span><span role="status" id="status">读取工作区…</span><span role="status" id="job-status"></span></div>
+<main>
+<div id="pane-collect" hidden>
+  <div class="titlebar section-head"><h2>文献采集</h2></div>
+  <div class="collection-grid">
+    <div class="stack">
+      <section>
+        <h2>检索条件</h2>
+        <form id="collect-form">
+          <label>检索式，每行一条<textarea name="queries" rows="3" required placeholder='"high entropy" AND ferroelectric'></textarea></label>
+          <fieldset class="sources"><legend>数据库</legend><div class="two" id="sources"></div></fieldset>
+          <div class="two">
+            <label>起始日期<input type="date" name="since" required></label>
+            <label>截止日期<input type="date" name="until" required></label>
+            <label>去重候选上限<input type="number" name="max_candidates" min="1" max="1000" required aria-describedby="limit-note"></label>
+            <label>新增 PDF 上限<input type="number" name="max_pdfs" min="0" required aria-describedby="limit-note"></label>
+          </div>
+          <small class="quiet" id="limit-note">建议获取PDF上限与去重候选上限相等</small>
+          <fieldset class="sources" aria-describedby="type-note">
+            <legend>文献类型</legend>
+            <div class="two" id="publication-types"></div>
+            <small class="quiet" id="type-note">可多选，全部留空时不限类型。</small>
+          </fieldset>
+          <details class="criteria">
+            <summary>本轮 API 密钥</summary>
+            <p class="quiet">留空时使用启动环境中的配置。此处输入的密钥仅用于当前请求。</p>
+            <div id="api-keys"></div>
+          </details>
+          <div class="row">
+            <button class="primary" type="submit" data-write value="search">检索并获取 PDF</button>
+            <button type="submit" data-write value="preview">仅检索题录</button>
+          </div>
+        </form>
+      </section>
+    </div>
+    <div class="stack">
+      <section>
+        <div class="section-head"><h2>候选与已登记文献</h2><a href="#extract">打开字段提取</a></div>
+        <div class="two">
+          <label>采集轮次<select id="run-select"></select></label>
+          <label>筛选文献<input id="collection-filter" placeholder="题名、DOI 或标识"></label>
+        </div>
+        <div class="row">
+          <span id="collection-summary" class="quiet"></span>
+          <button id="resume-run" type="button" data-write hidden>继续本轮</button>
+        </div>
+        <details class="criteria" id="run-details" hidden>
+          <summary>本轮来源状态与重跑</summary>
+          <div id="search-results"></div>
+          <form id="replay-form">
+            <label>重跑新增 PDF 上限<input name="limit" type="number" min="0" placeholder="留空处理全部候选"></label>
+            <button type="submit" data-write>按本轮候选重跑</button>
+          </form>
+        </details>
+        <p class="quiet" id="collection-empty" hidden></p>
+        <div class="table-scroll" id="collection-table" hidden>
+          <table aria-label="候选文献"><thead><tr><th scope="col">文献</th><th scope="col">全文状态</th><th scope="col">操作</th></tr></thead><tbody id="documents"></tbody></table>
+        </div>
+      </section>
+      <section>
+        <h2>导入到文献库</h2>
+        <form id="import-form">
+          <label>PDF、RIS、CSV 或 BibTeX<input id="upload" type="file" multiple required accept=".pdf,.ris,.csv,.bib"></label>
+          <details class="criteria">
+            <summary>关联论文或标明题录来源</summary>
+            <label>PDF 所属文献的 DOI 或标识<input id="upload-doc"></label>
+            <label>PDF 用途<select id="upload-role"><option value="main">正文</option><option value="supplement">补充材料</option></select></label>
+            <label>题录来源<select id="upload-source"><option value="">按文件登记</option><option value="web-of-science">Web of Science</option><option value="scopus">Scopus</option><option value="sciencedirect">ScienceDirect</option></select></label>
+          </details>
+          <button type="submit" data-write>导入所选文件</button>
+        </form>
+        <form id="doi-form" class="criteria">
+          <label>按 DOI 登记<input name="doi" required placeholder="10.… 或 doi.org 链接"></label>
+          <button type="submit" data-write>登记 DOI</button>
+        </form>
+        <details>
+          <summary>按链接导入 PDF</summary>
+          <form id="link-form">
+            <label>HTTPS 下载链接<input name="url" type="url" required placeholder="https://"></label>
+            <label>所属文献的 DOI 或标识<input name="doc"></label>
+            <label>文件用途<select name="role"><option value="main">正文</option><option value="supplement">补充材料</option></select></label>
+            <button type="submit" data-write>导入链接</button>
+          </form>
+        </details>
+      </section>
+    </div>
+  </div>
+</div>
+<div id="pane-extract" hidden>
+<div class="titlebar section-head"><h2>字段提取</h2><a href="#clean">打开数据清洗</a></div>
+<div class="review-grid">
+<aside>
+  <h2>文献与定向查找</h2>
+  <label>定位论文<input id="filter" placeholder="题名、DOI 或文件标识"></label>
+  <label>选择 PDF<select id="files"></select></label>
+  <a href="#collect?import=1">导入本地 PDF</a>
+  <div class="review-controls">
+    <div class="row">
+      <button type="button" class="primary" id="extract-selected" data-write>提取所选 PDF</button>
+      <button type="button" id="extract-all" data-write>提取全部</button>
+    </div>
+    <label><input type="checkbox" id="extract-force"> 重新解析已处理的 PDF</label>
+    <label><input type="checkbox" id="extract-ocr"> 对缺少文本的页面启用 OCR</label>
+  </div>
+  <label>材料模板<select id="profile"></select></label>
+  <label>目标字段<select id="target-field"></select></label>
+  <label>自定义词条，用 | 分隔<input id="terms" placeholder="permittivity | εr"></label>
+  <button type="button" id="search" class="primary">查找证据</button>
+  <div id="hits"></div>
+  <details><summary>本文件待复核</summary><div id="issues"></div></details>
+</aside>
+<section>
+  <h2>原文与现有片段</h2>
+  <div class="row"><label for="page">PDF 页码</label><select id="page"></select><a id="open-pdf" target="_blank" rel="noopener">在新标签打开 PDF</a></div>
+  <iframe title="原始 PDF"></iframe>
+  <label for="page-text">可选中的页文本</label>
+  <textarea id="page-text" readonly aria-describedby="selection-note"></textarea>
+  <div class="row"><button type="button" id="use-selection">引用选中文字</button><small id="selection-note">图表可在右侧填写表号、行列或图号。</small></div>
+  <details open><summary>自动定位的片段</summary><div id="blocks"></div></details>
+  <details><summary>人工操作历史</summary><div id="history"></div></details>
+</section>
+<article>
+  <h2>保存人工判断</h2>
+  <form id="form">
+    <label>操作<select id="action" name="action"><option value="add">补录字段</option><option value="replace">修订自动字段</option><option value="reassign">修正自动片段归属</option><option value="confirm">确认自动片段</option><option value="exclude">排除自动片段</option><option value="reset">恢复自动判定</option></select></label>
+    <p class="quiet" id="selected-block">修正或确认前，先在中栏点选一个自动片段。</p>
+    <input type="hidden" name="target">
+    <input type="hidden" name="page">
+    <input type="hidden" name="start">
+    <div id="assignment">
+      <div class="two">
+        <label>样品标识<input name="sample_id" placeholder="TSS"></label>
+        <label>实验或路线标识<input name="experiment_id" placeholder="TSS-01"></label>
+        <label>步骤标识<input name="step_id" placeholder="heating-01"></label>
+        <label>工序<select name="operation" id="operation"></select></label>
+      </div>
+      <label>原文引文<textarea name="quote" rows="3"></textarea></label>
+      <label>图表或区域定位<input name="locator" placeholder="例如 Table 2，BZT 行，εr 列"></label>
+    </div>
+    <div id="manual-field">
+      <label id="existing-field">要修订的原观测<select name="observation_index" id="observation-index"></select></label>
+      <label>字段<select name="field" id="field"></select></label>
+      <div class="two"><label>读数<input name="value"></label><label>原始单位<input name="unit"></label></div>
+      <label>条件<input name="conditions" placeholder="例如 1 kHz，25 °C"></label>
+      <label><input type="checkbox" name="qualified"> 范围、约数或带限定符</label>
+    </div>
+    <label>判断依据或修订理由<textarea name="reason" required rows="2"></textarea></label>
+    <button class="primary" type="submit" data-write>保存并刷新清洗结果</button>
+  </form>
+  <label>人工记录编号（撤回补录时使用）<input id="undo-id" inputmode="numeric"></label>
+  <button id="undo" type="button" data-write>撤回指定补录记录</button>
+</article>
+</div>
+</div>
+<div id="pane-clean" hidden>
+  <div class="titlebar section-head">
+    <h2>数据清洗</h2>
+    <button class="primary" type="button" id="clean-submit" data-write>运行清洗</button>
+  </div>
+  <div class="stack">
+    <section>
+      <div class="section-head">
+        <h2>上次清洗结果</h2>
+        <div class="downloads row">
+          <a id="export-results" href="/api/export?table=results" download hidden>下载清洗结果 CSV</a>
+          <a id="export-issues" href="/api/export?table=issues" download hidden>下载待复核 CSV</a>
+        </div>
+      </div>
+      <div class="row">
+        <label>筛选观测<input id="result-filter" placeholder="DOI、样品、字段或问题"></label>
+        <label>审核状态<select id="result-status"><option value="">全部状态</option><option value="confirmed">人工确认</option><option value="pending">待确认</option><option value="issue">有清洗问题</option></select></label>
+      </div>
+      <p id="results-empty" class="quiet" hidden></p>
+      <div class="table-scroll" id="results-table" hidden>
+        <table aria-label="清洗后的字段观测"><thead><tr><th scope="col">文献／页码</th><th scope="col">样品／工序</th><th scope="col">字段</th><th scope="col">原值</th><th scope="col">规范值</th><th scope="col">状态</th></tr></thead><tbody id="clean-results"></tbody></table>
+      </div>
+    </section>
+    <section>
+      <h2>待复核问题</h2>
+      <div class="row">
+        <label>阶段<select id="issue-stage"><option value="">全部阶段</option><option value="collect">文献采集</option><option value="extract">字段提取</option><option value="clean">数据清洗</option></select></label>
+        <label>筛选问题<input id="issue-filter" placeholder="问题、文献标识或引文"></label>
+      </div>
+      <p id="clean-issues-empty" class="quiet" hidden></p>
+      <div class="table-scroll" id="issues-table" hidden>
+        <table aria-label="待复核问题"><thead><tr><th scope="col">阶段</th><th scope="col">问题</th><th scope="col">证据</th><th scope="col">定位</th></tr></thead><tbody id="clean-issues"></tbody></table>
+      </div>
+    </section>
+  </div>
+</div>
+</main>
+<script>
+  // 所有题录、PDF 文本和提示都作为纯文本显示，数据写入走本地服务。
+  const $ = id => document.getElementById(id), form = $('form');
+  const field = name => form.elements.namedItem(name);
+  const state = { file: '', page: 1, files: [], issues: [], request: 0, pageRequest: 0 };
+  const url = (path, query = {}) => path + '?' + new URLSearchParams(
+    state.session ? {...query, session: state.session} : query);
+  async function api(path, query, options) {
+    const response = await fetch(url(path, query), options);
+    const result = await response.json();
+    if (result.stale) workspaceChanged();
+    if (!response.ok) throw new Error(result.error || '请求失败');
+    return result;
+  }
+  function status(message, error = false) {
+    $('status').textContent = message;
+    $('status').classList.toggle('error', error);
+    $('job-status').hidden = Boolean(message) && $('job-status').dataset.running !== 'true';
+  }
+  async function act(operation) {
+    try { await operation(); } catch (error) { status(error.message, true); }
+  }
+  function options(select, rows, picked) {
+    select.replaceChildren(...rows.map(([value, text]) => new Option(text, value, false, value === picked)));
+  }
+  function item(container, label, action) {
+    const element = document.createElement(action ? 'button' : 'p');
+    element.textContent = label;
+    element.className = 'item';
+    if (action) { element.type = 'button'; element.onclick = () => act(action); }
+    container.append(element);
+  }
+  function listFiles() {
+    const q = $('filter').value.trim().toLowerCase();
+    const rows = state.files.filter(f => [f.id, f.title, f.doi].join(' ').toLowerCase().includes(q))
+      .map(f => [f.id, (f.title || f.id) + ' · ' + f.id]);
+    const choices = rows.some(([id]) => id === state.file) ? rows : [['', rows.length ? '请选择 PDF' : '暂无匹配 PDF'], ...rows];
+    options($('files'), choices, state.file);
+  }
+  function listFields() {
+    const { profiles, fields } = state.templates;
+    const names = [...new Set([...profiles[$('profile').value].fields, ...profiles.general.fields])];
+    options($('target-field'), names.map(key => [key, fields[key].label]), $('target-field').value);
+    options($('field'), Object.entries(fields).map(([key,value]) => [key,value.label]), $('target-field').value);
+  }
+  async function loadLibrary(wanted, library) {
+    library = library || await api('/api/library');
+    Object.assign(state, library);
+    options($('profile'), Object.entries(library.templates.profiles).map(([key,val]) => [key,val.label]), $('profile').value || 'ferroelectric');
+    options($('operation'), library.operations.map(key => [key,key]), $('operation').value || 'measurement');
+    listFields();
+    state.file = state.files.some(row => row.id === wanted) ? wanted : state.files[0]?.id || '';
+    listFiles();
+    if (state.file) await documentView(state.file);
+    else status('文献库暂无 PDF。请先在文献采集页导入或获取。');
+  }
+  async function showPage(number) {
+    const file = state.file, request = ++state.pageRequest;
+    const page = Number(number) || 1;
+    const href = url('/pdf', {file}) + '#page=' + page;
+    state.page = page;
+    $('open-pdf').href = href;
+    document.querySelector('iframe').src = href;
+    $('page').value = String(page);
+    field('page').value = page;
+    field('quote').value = '';
+    field('start').value = '';
+    const result = await api('/api/page', {file, page});
+    if (file === state.file && request === state.pageRequest) $('page-text').value = result.text;
+  }
+  async function documentView(file, preservePage = false) {
+    const request = ++state.request;
+    state.file = file;
+    const previousPage = preservePage ? state.page : 1;
+    const profile = state.files.find(row => row.id === file)?.profile;
+    if (!preservePage && profile && state.templates.profiles[profile]) {
+      $('profile').value = profile;
+      listFields();
+    }
+    field('target').value = '';
+    state.observations = [];
+    options($('observation-index'), []);
+    $('selected-block').textContent = '修正或确认前，先在中栏点选一个自动片段。';
+    const doc = await api('/api/document', {file});
+    if (request !== state.request) return;
+    $('hits').replaceChildren();
+    $('blocks').replaceChildren();
+    $('history').replaceChildren();
+    $('issues').replaceChildren();
+    options($('page'), (doc.pages.length ? doc.pages : [1]).map(n => [n, n]));
+    await showPage(doc.pages.includes(previousPage) ? previousPage : doc.pages[0] || 1);
+    if (request !== state.request) return;
+    for (const [index, block] of doc.blocks.entries()) {
+      const binding = doc.bindings[index]?.sample_evidence?.quote || '待确认';
+      item($('blocks'), '第 ' + block.page + ' 页 · ' + block.sample_id + ' · ' + block.operation +
+        (block.blocked ? ' · 路线待核' : '') + '\n' + block.block_quote + '\n归属证据：' + binding, async () => {
+          await showPage(block.page);
+          field('target').value = block.block_id;
+          state.observations = block.observations;
+          options($('observation-index'), state.observations.map((obs,i) => [i, obs.field + ' · ' + obs.raw_value + ' ' + (obs.unit_raw || '')]));
+          field('action').value = 'reassign';
+          for (const name of ['sample_id','experiment_id','step_id','operation']) field(name).value = block[name];
+          field('quote').value = block.block_quote;
+          $('selected-block').textContent = block.sample_id + ' · ' + block.step_id + ' · 第 ' + block.page + ' 页';
+          showAction();
+        });
+    }
+    for (const entry of doc.annotations) {
+      item($('history'), '#' + entry.id + ' ' + entry.action + ' · ' + entry.payload.reason);
+    }
+    for (const problem of state.issues.filter(issue => issue.file_id === file || issue.subject === file)) {
+      item($('issues'), problem.code + (problem.page ? ' · 第 ' + problem.page + ' 页' : '') +
+        (problem.quote ? '\n' + problem.quote : ''), problem.page ? () => showPage(problem.page) : null);
+    }
+    if (!doc.blocks.length) item($('blocks'), '当前无自动片段。可以按字段查找并补录。');
+    status(doc.pages.length ? '' : 'PDF 尚未解析，提取后即可查找文本。');
+  }
+  function showAction() {
+    const name = field('action').value;
+    $('assignment').hidden = !['add','replace','reassign'].includes(name);
+    $('manual-field').hidden = !['add','replace'].includes(name);
+    $('existing-field').hidden = name !== 'replace';
+    if (name === 'replace') selectObservation();
+  }
+  function selectObservation() {
+    const obs = state.observations?.[Number($('observation-index').value)];
+    if (!obs) return;
+    field('field').value = obs.field;
+    field('quote').value = obs.evidence.quote;
+    field('start').value = obs.evidence.start ?? '';
+    field('value').value = obs.raw_value;
+    field('unit').value = obs.unit_raw || '';
+  }
+  $('filter').oninput = listFiles;
+  $('files').onchange = () => { if ($('files').value) act(() => documentView($('files').value)); };
+  $('page').onchange = () => act(() => showPage($('page').value));
+  $('profile').onchange = listFields;
+  $('action').onchange = showAction;
+  $('observation-index').onchange = selectObservation;
+  field('quote').oninput = () => { field('start').value = ''; };
+  $('use-selection').onclick = () => {
+    const text = $('page-text'), start = text.selectionStart, end = text.selectionEnd;
+    const selected = text.value.slice(start,end), excerpt = selected.trim();
+    if (!excerpt) return status('请先在页文本框中选中文字', true);
+    field('quote').value = excerpt;
+    // SQLite/Python 的位置以 Unicode 字符计算，浏览器选区以 UTF-16 计算。
+    field('start').value = Array.from(text.value.slice(0, start) + selected.slice(0, selected.indexOf(excerpt))).length;
+  };
+  $('search').onclick = () => act(async () => {
+    const file = state.file;
+    if (!file) throw new Error('请先选择 PDF');
+    const hits = await api('/api/find', {file, field: $('target-field').value, words: $('terms').value});
+    if (file !== state.file) return;
+    $('hits').replaceChildren();
+    for (const result of hits) item($('hits'), '第 ' + result.page + ' 页 · ' + result.term + '\n' + result.quote, async () => {
+      await showPage(result.page);
+      const text = $('page-text'), characters = Array.from(text.value);
+      text.setSelectionRange(characters.slice(0,result.start).join('').length, characters.slice(0,result.end).join('').length);
+      text.focus();
+    });
+    if (!hits.length) item($('hits'), '没有命中。可换词或在 PDF 中定位图表。');
+    $('field').value = $('target-field').value;
+  });
+  form.onsubmit = event => {
+    event.preventDefault();
+    act(async () => {
+      if (!state.file) throw new Error('请先选择 PDF');
+      const data = Object.fromEntries(new FormData(form));
+      data.file = state.file;
+      data.qualified = field('qualified').checked;
+      const result = await api('/api/annotation', {}, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(data)});
+      const file = state.file;
+      const library = await api('/api/library');
+      state.issues = library.issues;
+      if (file === state.file) await documentView(file, true);
+      field('reason').value = '';
+      await refreshOverview();
+      status('已保存人工记录 #' + result.annotation + '，清洗结果 ' + result.counts[0] + ' 项');
+    });
+  };
+  $('undo').onclick = () => act(async () => {
+    const reason = field('reason').value.trim();
+    if (!reason || !$('undo-id').value.trim()) throw new Error('请填写记录编号与撤回理由');
+    const result = await api('/api/annotation', {}, {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({file:state.file, action:'withdraw', annotation_id:$('undo-id').value, reason})});
+    await documentView(state.file, true);
+    status('撤回已保存为记录 #' + result.annotation);
+    await refreshOverview();
+  });
+  showAction();
+</script>
+<script src="/workbench.js"></script>
+</html>

@@ -23,7 +23,16 @@ DEFAULT_QUERIES = [
 USER_AGENT = "MaterialsLiteraturePilot/1.0"
 
 
-VERSION_ROOT = Path(__file__).resolve().parent.parent
+def legacy_root():
+    """保留早期 JSONL 命令，共用当前工作区，避免在程序目录生成数据。"""
+    if not __package__:
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from workflow import ROOT
+    from workspaces import current_workspace, open_workspace, prepare
+
+    prepare(ROOT)
+    return open_workspace(ROOT, current_workspace(ROOT))
 
 
 def read_jsonl(path):
@@ -238,7 +247,7 @@ def main():
     commands.choices["search"].set_defaults(handler=search)
     args = cli.parse_args()
     try:
-        args.work = VERSION_ROOT / "文献采集"
+        args.work = legacy_root() / "文献采集"
         if args.command == "fetch" and args.manifest is None:
             args.manifest = args.work / "manifest.jsonl"
         args.handler(args)

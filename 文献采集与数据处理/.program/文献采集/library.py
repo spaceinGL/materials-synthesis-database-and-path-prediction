@@ -1,4 +1,4 @@
-"""第二版采集。数据库检索、题录归一化和全文交接都使用同一套文献记录。"""
+"""文献采集。数据库检索、题录归一化和全文交接都使用同一套文献记录。"""
 
 import csv
 import json
@@ -7,10 +7,11 @@ import re
 import shutil
 import tempfile
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from http.client import HTTPException
+from itertools import zip_longest
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urljoin, urlsplit
@@ -18,7 +19,7 @@ from urllib.request import Request, build_opener, urlopen
 from xml.etree import ElementTree
 
 from 文献采集.collect import HTTPSRedirect, doi_key, get_openalex, read_jsonl, sha256
-from workflow import issue, load, pack, stable_id
+from workflow import file_path, issue, load, pack, stable_id
 
 PROVIDERS = ("openalex", "semantic-scholar", "crossref", "web-of-science", "scopus", "sciencedirect")
 ELSEVIER_SOURCES = ("scopus", "sciencedirect")
@@ -31,6 +32,42 @@ SEMANTIC_SEARCH = "https://api.semanticscholar.org/graph/v1/paper/search"
 PMC_BUCKET = "https://pmc-oa-opendata.s3.amazonaws.com"
 HTTP_TIMEOUT = 12
 OPENALEX_CONTENT_PDF = re.compile(r"https://content\.openalex\.org/works/W\d+\.pdf")
+
+PUBLICATION_TYPES = {"journal": "期刊文章", "conference": "会议论文", "preprint": "预印本（含 arXiv）",
+                     "thesis": "学位论文", "book-chapter": "图书章节"}
+PUBLICATION_CODES = {
+    "openalex": {"journal": ("article", "review"), "conference": ("conference-paper",),
+                 "preprint": ("preprint",), "thesis": ("dissertation",), "book-chapter": ("book-chapter",)},
+    "crossref": {"journal": ("journal-article",), "conference": ("proceedings-article",),
+                 "preprint": ("posted-content",), "thesis": ("dissertation",), "book-chapter": ("book-chapter",)},
+    "semantic-scholar": {"journal": ("JournalArticle", "Review"), "conference": ("Conference",),
+                          "book-chapter": ("BookSection",)},
+    "web-of-science": {"journal": ("Article", "Review"), "conference": ("Proceedings Paper",),
+                      "book-chapter": ("Book Chapter",)},
+    "scopus": {"journal": ("ar", "re"), "conference": ("cp",), "book-chapter": ("ch",)},
+}
+
+
+def type_codes(provider, selected):
+    codes = PUBLICATION_CODES.get(provider, {})
+    return [code for kind in selected for code in codes.get(kind, ())]
+
+
+def publication_type(provider, hit):
+    raw_types = {str(code).strip().casefold() for code in (hit.get("types") or [hit.get("type")]) if code}
+    # 会议论文或图书章节也可能同时带有普通的 Article 标签。
+    for kind in ("conference", "preprint", "thesis", "book-chapter", "journal"):
+        if not raw_types.intersection(code.casefold() for code in type_codes(provider, (kind,))):
+            continue
+        if provider == "crossref" and kind == "preprint" and hit.get("subtype") != "preprint":
+            continue
+        if kind == "journal":
+            if provider in {"openalex", "scopus"} and hit.get("source_type") != "journal":
+                continue
+            if provider == "semantic-scholar" and "journalarticle" not in raw_types and not hit.get("journal"):
+                continue
+        return kind
+    return None
 
 
 def api(url, params=None, headers=None, *, put_body=None):
@@ -78,8 +115,10 @@ def pdf_location(url, **metadata):
 def openalex_hit(row):
     locations = [row.get("best_oa_location"), *(row.get("locations") or [])]
     content_pdf = (row.get("content_urls") or {}).get("pdf") or ""
+    source = ((row.get("primary_location") or {}).get("source") or {})
     return {"external_id": row["id"].rsplit("/", 1)[-1], "doi": row.get("doi"),
             "title": row.get("title"), "year": row.get("publication_year"), "type": row.get("type"),
+            "source_type": source.get("type"),
             "content_pdf": content_pdf if OPENALEX_CONTENT_PDF.fullmatch(content_pdf) else None,
             "pmcid": (row.get("ids") or {}).get("pmcid"),
             "locations": [loc for loc in locations if loc and loc.get("is_oa")]}
@@ -87,18 +126,19 @@ def openalex_hit(row):
 
 def semantic_hit(row):
     pdf = row.get("openAccessPdf") or {}
+    types = row.get("publicationTypes") or []
     return {"external_id": row["paperId"], "doi": (row.get("externalIds") or {}).get("DOI"),
             "title": row.get("title"), "year": row.get("year"), "abstract": row.get("abstract"),
-            "type": next(iter(row.get("publicationTypes") or []), None),
+            "type": next(iter(types), None), "types": types, "journal": (row.get("journal") or {}).get("name"),
             "locations": [pdf_location(pdf["url"], license=pdf.get("license"), status=pdf.get("status"))]
             if pdf.get("url") and pdf.get("status") != "CLOSED" else []}
 
 
 def crossref_hit(row):
-    dates = (row.get("published") or row.get("issued") or {}).get("date-parts") or [[]]
+    dates = (row.get("published") or row.get("issued") or row.get("posted") or {}).get("date-parts") or [[]]
     return {"external_id": row["DOI"], "doi": row["DOI"],
             "title": next(iter(row.get("title") or []), None), "year": next(iter(dates[0]), None),
-            "type": row.get("type"), "landing_page_url": row.get("URL")}
+            "type": row.get("type"), "subtype": row.get("subtype"), "landing_page_url": row.get("URL")}
 
 
 def crossref_api(path="", params=None):
@@ -136,7 +176,8 @@ def in_publication_range(value, since, until):
 def scopus_hit(row, identifier):
     return {"external_id": identifier, "doi": row.get("prism:doi"), "title": row.get("dc:title"),
             "year": publication_year(row.get("prism:coverDate")), "journal": row.get("prism:publicationName"),
-            "type": row.get("subtypeDescription"), "abstract": row.get("dc:description"),
+            "type": row.get("subtypeDescription"), "types": [row["subtype"]] if row.get("subtype") else [],
+            "source_type": str(row.get("prism:aggregationType") or "").casefold(), "abstract": row.get("dc:description"),
             "landing_page_url": next((link.get("@href") for link in row.get("link") or []
                                       if link.get("@ref") == "scopus"), None)}
 
@@ -158,7 +199,12 @@ def elsevier_requests(provider, query, cfg):
     remaining = cfg["max_candidates"]
     if provider == "scopus":
         scopus_query = query if re.match(r"[\s(]*[a-z][a-z-]+\(", query, re.I) else f"TITLE-ABS-KEY({query})"
-        if cfg.get("articles_only"):
+        selected = cfg.get("publication_types", [])
+        if selected:
+            clauses = [f"DOCTYPE({' OR '.join(codes)})" + (" AND SRCTYPE(j)" if kind == "journal" else "")
+                       for kind, codes in PUBLICATION_CODES[provider].items() if kind in selected]
+            scopus_query = f"({scopus_query}) AND (" + " OR ".join(f"({clause})" for clause in clauses) + ")"
+        elif cfg.get("articles_only"):
             scopus_query = f"({scopus_query}) AND DOCTYPE(ar) AND SRCTYPE(j)"
         params = {"query": scopus_query, "date": years, "view": "STANDARD", "count": min(25, remaining),
                   "sort": "relevancy"}
@@ -194,13 +240,19 @@ def requests_for(provider, query, cfg):
     """请求参数按来源生成，记录实际提交的查询和每页返回量。"""
     count = cfg["max_candidates"]
     since, until = cfg["since"], cfg["until"]
+    selected = cfg.get("publication_types", [])
+    codes = type_codes(provider, selected)
+    if selected and not codes:
+        return
     if provider == "openalex":
         use_cursor = bool(os.getenv("OPENALEX_API_KEY", "").strip())
         params = {"search": query, "filter": f"from_publication_date:{since},to_publication_date:{until}",
                   "per_page": min(count, 100)}
         if use_cursor:
             params["cursor"] = "*"
-        if cfg.get("articles_only"):
+        if selected:
+            params["filter"] += ",type:" + "|".join(codes)
+        elif cfg.get("articles_only"):
             params["filter"] += ",type:article"
         pages = (count + params["per_page"] - 1) // params["per_page"]
         for page in range(1, pages + 1):
@@ -221,8 +273,10 @@ def requests_for(provider, query, cfg):
         key = os.getenv("SEMANTIC_SCHOLAR_API_KEY", "").strip()
         headers = {"x-api-key": key} if key else {}
         params = {"query": query, "publicationDateOrYear": f"{since}:{until}", "limit": min(count, 100),
-                  "offset": 0, "fields": "externalIds,title,year,abstract,publicationTypes,openAccessPdf"}
-        if cfg.get("articles_only"):
+                  "offset": 0, "fields": "externalIds,title,year,abstract,publicationTypes,openAccessPdf,journal"}
+        if selected:
+            params["publicationTypes"] = ",".join(codes)
+        elif cfg.get("articles_only"):
             params["publicationTypes"] = "JournalArticle"
         while params["offset"] < min(count, 1000):
             data = search_with_retry(SEMANTIC_SEARCH, params, headers)
@@ -235,7 +289,9 @@ def requests_for(provider, query, cfg):
     if provider == "web-of-science":
         key = required_api_key(provider)
         wos_query = query if re.match(r"[\s(]*[a-z]{2,}\s*=", query, re.I) else f"TS=({query})"
-        if cfg.get("articles_only"):
+        if selected:
+            wos_query = f"({wos_query}) AND DT=(" + " OR ".join(f'"{code}"' for code in codes) + ")"
+        elif cfg.get("articles_only"):
             wos_query = f"({wos_query}) AND DT=(Article)"
         params = {"db": "WOS", "q": wos_query, "publishTimeSpan": f"{since}+{until}",
                   "limit": min(count, 50), "sortField": "RS+D"}
@@ -255,7 +311,9 @@ def requests_for(provider, query, cfg):
         return
     params = {"query.bibliographic": query, "rows": count,
               "filter": f"from-pub-date:{since},until-pub-date:{until}"}
-    if cfg.get("articles_only"):
+    if selected:
+        params["filter"] += "".join(f",type:{code}" for code in codes)
+    elif cfg.get("articles_only"):
         params["filter"] += ",type:journal-article"
     data = crossref_api(params=params)
     yield params, data["total-results"], [crossref_hit(row) for row in data["items"]]
@@ -268,14 +326,38 @@ def text_query(query):
     return " ".join(re.sub(r'\b(?:AND|OR)\b|["()]', " ", query).split())
 
 
+def document_id(db, provider, hit, preferred_id=None, *, pending=None):
+    """按 DOI 和来源标识匹配已登记文献，以及本轮尚未写入的题录。"""
+    source = (provider, str(hit["external_id"]))
+    doi = doi_key(hit.get("doi"))
+    known = pending if pending is not None else {}
+    doc_id = known.get(doi)
+    if doi and not doc_id:
+        row = db.execute("SELECT id FROM documents WHERE doi=?", (doi,)).fetchone()
+        doc_id = row[0] if row else None
+    if not doc_id:
+        doc_id = known.get(source)
+    if not doc_id:
+        row = db.execute("SELECT doc_id FROM sources WHERE provider=? AND external_id=?", source).fetchone()
+        doc_id = row[0] if row else preferred_id or "doc-" + stable_id(doi or source)
+    if pending is not None:
+        pending[source] = doc_id
+        if doi:
+            pending[doi] = doc_id
+    return doc_id
+
+
 def upsert(db, provider, hit, preferred_id=None):
+    doc_id = document_id(db, provider, hit, preferred_id)
+    save_hit(db, doc_id, provider, hit)
+    return doc_id
+
+
+def save_hit(db, doc_id, provider, hit):
+    if kind := publication_type(provider.removesuffix("-doi"), hit):
+        hit = {**hit, "publication_type": kind}
     external = str(hit["external_id"])
     doi = doi_key(hit.get("doi")) or None
-    existing = db.execute("SELECT doc_id FROM sources WHERE provider=? AND external_id=?",
-                          (provider, external)).fetchone()
-    doi_match = db.execute("SELECT id FROM documents WHERE doi=?", (doi,)).fetchone() if doi else None
-    doc_id = (doi_match[0] if doi_match else existing[0] if existing else
-              preferred_id or "doc-" + stable_id(doi or [provider, external]))
     db.execute("""INSERT INTO documents(id,doi,title,year) VALUES (?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET title=COALESCE(documents.title,excluded.title),
                 year=COALESCE(documents.year,excluded.year),doi=COALESCE(documents.doi,excluded.doi)""",
@@ -283,7 +365,6 @@ def upsert(db, provider, hit, preferred_id=None):
     db.execute("""INSERT INTO sources VALUES (?,?,?,?) ON CONFLICT(provider,external_id)
                 DO UPDATE SET doc_id=excluded.doc_id,payload=excluded.payload""",
                (provider, external, doc_id, pack(hit)))
-    return doc_id
 
 
 def record_file(db, root, doc_id, source, provenance, role="main", preferred_id=None, copy=True):
@@ -295,9 +376,11 @@ def record_file(db, root, doc_id, source, provenance, role="main", preferred_id=
     existing = db.execute("SELECT * FROM files WHERE doc_id=? AND digest=? AND role=?",
                           (doc_id, digest, role)).fetchone()
     file_id = existing["id"] if existing else preferred_id or f"{doc_id}-{role}-{digest[:12]}"
-    target = root / existing["path"] if existing else root / "文献采集" / "pdfs" / (file_id + ".pdf")
+    target = file_path(existing, root) if existing else root / "文献采集" / "pdfs" / (file_id + ".pdf")
     if not copy and not existing:
         target = source
+    if not target.resolve().is_relative_to((root / "文献采集").resolve()):
+        raise ValueError("非法的 PDF 文件路径")
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.exists() and sha256(target) != digest:
         raise ValueError(f"{file_id} 的本地文件已变化")
@@ -319,7 +402,7 @@ def record_file(db, root, doc_id, source, provenance, role="main", preferred_id=
 
 
 def migrate_v1(db, root):
-    """登记第一版 PDF、候选和原始路径；保留原文件并由第二版重跑字段。"""
+    """登记第一版 PDF、候选和原始路径；保留原文件并由统一入口重跑字段。"""
     directory = root / "文献采集"
     assets = directory / "assets.jsonl"
     if assets.exists():
@@ -375,7 +458,7 @@ def ris_rows(path):
         yield item
 
 
-def import_records(db, path, *, provider=None):
+def read_records(path):
     suffix = path.suffix.lower()
     if suffix == ".ris":
         rows = list(ris_rows(path))
@@ -390,7 +473,7 @@ def import_records(db, path, *, provider=None):
             rows = list(csv.DictReader(stream))
     else:
         raise ValueError("题录格式支持 RIS、CSV 和 BibTeX")
-    ids = []
+    hits = []
     for row in rows:
         aliases = {"article title": "title", "publication year": "year", "document title": "title"}
         hit = {aliases.get(key.strip().lower(), key.strip().lower()): val
@@ -402,10 +485,15 @@ def import_records(db, path, *, provider=None):
         hit["external_id"] = doi_key(hit.get("doi")) or stable_id(hit.get("title"), hit["year"])
         hit["locations"] = [pdf_location(hit["pdf_url"])] if hit.get("pdf_url") else []
         hit["import_file"] = path.name
-        ids.append(upsert(db, provider or "import:" + path.stem, hit))
-    if not ids:
+        hits.append(hit)
+    if not hits:
         raise ValueError(f"{path.name} 无可识别题录，至少需要 DOI 或题名")
-    return ids
+    return hits
+
+
+def import_records(db, path, *, provider=None):
+    """用户主动导入的题录全部登记，作为检索来源的导出文件则由 collect 统一筛选。"""
+    return [upsert(db, provider or "import:" + path.stem, hit) for hit in read_records(path)]
 
 
 def import_pdf(db, root, path, doc=None, role="main"):
@@ -679,32 +767,64 @@ def fetch_document(db, root, doc_id, run_id=None):
     return None
 
 
-def collect(db, root, run_id, cfg):
+def register_candidates(db, run_id, cfg, ranked):
+    """在内存中按来源交替去重，只保存入选文献及其全部来源。"""
+    pending = {}
+    grouped = defaultdict(list)
+    rankings = []
+    for provider, rows in ranked:
+        order = {}
+        for hit in rows:
+            doc = document_id(db, provider, hit, pending=pending)
+            grouped[doc].append((provider, hit))
+            order[doc] = None
+        rankings.append(order)
+
+    selected = set()
+    for group in zip_longest(*rankings):
+        for doc in group:
+            if doc is None or doc in selected:
+                continue
+            for provider, hit in grouped[doc]:
+                save_hit(db, doc, provider, hit)
+            db.execute("INSERT INTO run_candidates VALUES (?,?,?)", (run_id, doc, cfg["profile"]))
+            selected.add(doc)
+            if len(selected) == cfg["max_candidates"]:
+                return
+
+
+def collect(db, root, run_id, cfg, *, progress=None):
     """记录每个来源的成功与失败，交替纳入候选并独立控制新增 PDF 上限。"""
     if db.execute("SELECT 1 FROM run_candidates WHERE run_id=? LIMIT 1", (run_id,)).fetchone():
-        fetch_candidates(db, root, run_id, cfg["max_pdfs"])
+        fetch_candidates(db, root, run_id, cfg["max_pdfs"], progress=progress)
         return
     ranked = []
+    selected = set(cfg.get("publication_types", []))
     for provider in cfg["sources"]:
+        if progress:
+            progress(f"正在检索 {provider}")
         export_name = cfg.get("source_exports", {}).get(provider)
         if export_name:
             path = Path(export_name)
             try:
-                hits = import_records(db, path, provider=f"import:{provider}")
+                hits = read_records(path)
             except (OSError, ValueError, csv.Error) as error:
                 status, detail = "error", {"error": str(error)}
                 print(f"{provider} 题录导入失败：{error}", flush=True)
             else:
-                hits = list(dict.fromkeys(hits))
-                ranked.append(hits[:cfg["max_candidates"]])
-                status, detail = "ok", {"returned": len(hits)}
+                ranked.append((f"import:{provider}", hits))
+                status, detail = "ok", {"returned": len({hit["external_id"] for hit in hits})}
             detail.update(mode="export", file=path.name)
             db.execute("INSERT INTO searches VALUES (?,?,?,?,?,?)",
                        (run_id, provider, "", "{}", status, pack(detail)))
             db.commit()
             continue
         reason = None
-        if provider in REQUIRED_API_KEYS and not required_api_key(provider):
+        unsupported = sorted(selected - PUBLICATION_CODES.get(provider, {}).keys())
+        if selected and len(unsupported) == len(selected):
+            reason = "publication_type_unsupported"
+            message = f"{provider} 的当前接口无法筛选所选文献类型，本轮跳过该来源。"
+        elif provider in REQUIRED_API_KEYS and not required_api_key(provider):
             reason = "api_key_required"
             message = f"{provider} 的在线检索需要 API 密钥。本轮跳过，可用 --source-export {provider}=文件 导入题录。"
         elif provider == "sciencedirect" and cfg.get("articles_only"):
@@ -723,10 +843,13 @@ def collect(db, root, run_id, cfg):
                 if provider in {"semantic-scholar", "crossref"}:
                     actual = text_query(query)
                 for params, count, rows in requests_for(provider, actual, cfg):
+                    detail = {"total": count, "returned": len(rows)}
+                    if selected:
+                        rows = [row for row in rows if publication_type(provider, row) in selected]
+                        detail.update(matched=len(rows), unsupported_types=unsupported)
                     db.execute("INSERT INTO searches VALUES (?,?,?,?,?,?)",
-                               (run_id, provider, actual, pack(params), "ok", pack({"total": count, "returned": len(rows)})))
-                    for row in rows[:cfg["max_candidates"]]:
-                        hits.append(upsert(db, provider, row))
+                               (run_id, provider, actual, pack(params), "ok", pack(detail)))
+                    hits.extend(rows[:cfg["max_candidates"]])
                     db.commit()
             except (OSError, ValueError, KeyError) as error:
                 message = str(error)
@@ -747,22 +870,18 @@ def collect(db, root, run_id, cfg):
                            (run_id, provider, actual, "{}", "error", pack(detail)))
                 db.commit()
                 print(f"{provider} 查询失败：{message}")
-        ranked.append(list(dict.fromkeys(hits)))
+        ranked.append((provider, hits))
     if not db.execute("SELECT 1 FROM searches WHERE run_id=? AND status='ok'", (run_id,)).fetchone():
         raise ValueError("所有检索来源均未返回结果，请查看 status 或改用本地导入")
-    seen = {}
-    for index in range(max(map(len, ranked), default=0)):
-        for hits in ranked:
-            if index < len(hits):
-                seen[hits[index]] = None
-    candidates = list(seen)[:cfg["max_candidates"]]
-    db.executemany("INSERT INTO run_candidates VALUES (?,?,?)",
-                   ((run_id, doc, cfg["profile"]) for doc in candidates))
-    db.commit()
-    fetch_candidates(db, root, run_id, cfg["max_pdfs"])
+    # 检索期间只提交每页统计，候选、文献和来源在发起全文请求前一起提交。
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        register_candidates(db, run_id, cfg, ranked)
+    ranked.clear()
+    fetch_candidates(db, root, run_id, cfg["max_pdfs"], progress=progress)
 
 
-def fetch_candidates(db, root, run_id, max_pdfs):
+def fetch_candidates(db, root, run_id, max_pdfs, *, progress=None):
     candidates = db.execute("""SELECT c.doc_id, r.status FROM run_candidates c
                               LEFT JOIN fulltext_results r USING(run_id, doc_id)
                               WHERE c.run_id=? ORDER BY c.rowid""", (run_id,)).fetchall()
@@ -774,6 +893,8 @@ def fetch_candidates(db, root, run_id, max_pdfs):
     fetched = len(downloaded)
     for index, row in enumerate(candidates, 1):
         doc_id, status = row["doc_id"], row["status"]
+        if progress:
+            progress(f"正在检查第 {index}/{len(candidates)} 条全文，已新增 {fetched} 份 PDF")
         if doc_id in downloaded and status != "downloaded":
             fulltext_result(db, run_id, doc_id, "downloaded")
         elif status == "downloaded" and doc_id in downloaded:

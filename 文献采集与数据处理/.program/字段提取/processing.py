@@ -1,4 +1,4 @@
-"""第二版字段阶段。缓存逐页解析，提取原文证据，保存和应用人工操作。"""
+"""字段提取阶段。缓存逐页解析，提取原文证据，保存和应用人工操作。"""
 
 import re
 import shutil
@@ -8,7 +8,7 @@ import tomllib
 from collections import defaultdict
 from pathlib import Path
 
-from workflow import ROOT, file_path, file_rows, issue, load, pack, stable_id
+from workflow import file_path, file_rows, issue, load, pack, stable_id
 from 文献采集.collect import sha256
 from 字段提取.extract import MANUAL_FIELDS, OPERATIONS, compact, extract_records, parse_pages, process_document
 
@@ -70,17 +70,18 @@ def branch_conflict(binding, pages):
     return route if route.casefold() != expected else None
 
 
-def process_files(db, root=ROOT, ids=None, force=False, ocr=False):
+def process_files(db, root, ids=None, force=False, ocr=False, *, progress=None):
     """逐份 PDF 写入事务。单篇失败时保留错误，其余输入继续执行。"""
     import pypdf
 
     processed = 0
-    parse_revision = stable_id(Path(__file__).read_text(), pypdf.__version__, bool(ocr))
-    extract_revision = stable_id(Path(__file__).read_text(), Path(__file__).with_name("extract.py").read_text())
-    for file in file_rows(db, ids):
+    parse_revision = stable_id(Path(__file__).read_text(encoding="utf-8"), pypdf.__version__, bool(ocr))
+    extract_revision = stable_id(Path(__file__).read_text(encoding="utf-8"), Path(__file__).with_name("extract.py").read_text(encoding="utf-8"))
+    files = [file for file in file_rows(db, ids) if file["status"] != "excluded"]
+    for index, file in enumerate(files, 1):
         file_id = file["id"]
-        if file["status"] == "excluded":
-            continue
+        if progress:
+            progress(f"正在处理第 {index}/{len(files)} 份 PDF，已更新 {processed} 份")
         state = db.execute("SELECT parse_key,extract_key FROM processing WHERE file_id=?", (file_id,)).fetchone()
         parse_key = stable_id(file["digest"], parse_revision)
         extract_key = stable_id(parse_key, extract_revision, file["doi"])
