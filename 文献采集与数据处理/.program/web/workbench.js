@@ -73,7 +73,8 @@ function writeAvailability() {
 }
 function reloadWorkspace() {
   // 不把旧工作区的文献标识、页码或筛选条件带入新工作区。
-  history.replaceState(null, '', stageLink(ui.stage));
+  const reset = ui.changing && ui.workspaceAction === 'reset';
+  history.replaceState(reset ? {reset: state.workspace} : null, '', stageLink(reset ? 'collect' : ui.stage));
   location.reload();
 }
 function workspaceChanged() {
@@ -83,22 +84,41 @@ function workspaceChanged() {
   $('workspace-stale').hidden = false;
   writeAvailability();
 }
-function showWorkspaceDialog(action, destination) {
-  const titles = {new: '新建工作区', use: '切换工作区', rename: '重命名工作区'};
-  const labels = {new: '新建并切换', use: '切换', rename: '确认重命名'};
+function showWorkspaceDialog(action, destination, preview) {
+  const reset = action === 'reset';
+  const titles = {new: '新建工作区', use: '切换工作区', rename: '重命名工作区', reset: '还原当前工作区'};
+  const labels = {new: '新建并切换', use: '切换', rename: '确认重命名', reset: '确认清空并还原'};
   const notes = {
     new: '新工作区将从空文献库开始。随时可以切回「' + state.workspace + '」。',
     use: '从「' + state.workspace + '」切换到「' + destination + '」？各工作区的数据独立保存。',
     rename: '为「' + state.workspace + '」设置新名称。文献、复核记录和清洗结果将全部保留。',
+    reset: '将永久清空「' + state.workspace + '」的全部处理数据和采集历史。此操作无法撤销，请先备份。',
   };
   ui.workspaceAction = action;
   ui.destination = destination;
+  ui.revision = preview?.revision;
+  $('workspace-dialog').classList.toggle('reset', reset);
+  $('reset-details').hidden = !reset;
+  $('workspace-hint').hidden = reset;
+  $('workspace-label').textContent = reset ? '请输入工作区名称「' + state.workspace + '」以确认' : '工作区名称';
+  $('workspace-submit').disabled = reset;
+  if (reset) {
+    const labels = {documents: '文献题录', pdfs: 'PDF 文件', runs: '采集轮次',
+                    extracted: '已提取文件', annotations: '人工复核记录', cleaned: '清洗结果'};
+    $('reset-counts').replaceChildren();
+    for (const [key, label] of Object.entries(labels)) {
+      const cell = append($('reset-counts'), 'div');
+      append(cell, 'strong', preview.counts[key].toLocaleString('zh-CN'));
+      append(cell, 'span', label);
+    }
+  }
   $('workspace-title').textContent = titles[action];
   $('workspace-submit').textContent = labels[action];
   $('workspace-note').textContent = notes[action];
   $('workspace-error').textContent = '';
   const input = $('workspace-name');
   $('workspace-input').hidden = input.disabled = action === 'use';
+  input.placeholder = reset ? '完整输入名称，区分大小写' : '例如 镍基超导';
   input.value = action === 'rename' ? state.workspace : '';
   $('workspace-dialog').showModal();
   if (input.disabled) $('workspace-submit').focus();
@@ -111,6 +131,15 @@ $('workspace').onchange = event => {
 };
 $('workspace-new').onclick = () => showWorkspaceDialog('new');
 $('workspace-rename').onclick = () => showWorkspaceDialog('rename');
+$('workspace-reset').onclick = () => act(async () => {
+  const preview = await api('/api/workspace/reset-preview');
+  if (!$('workspace-dialog').open && !$('workspace-reset').disabled) showWorkspaceDialog('reset', null, preview);
+});
+$('workspace-name').oninput = event => {
+  if (ui.workspaceAction === 'reset') {
+    $('workspace-submit').disabled = ui.changing || event.target.value.normalize('NFC') !== state.workspace;
+  }
+};
 $('workspace-reload').onclick = reloadWorkspace;
 $('workspace-cancel').onclick = () => $('workspace-dialog').close();
 $('workspace-dialog').oncancel = event => { if (ui.changing) event.preventDefault(); };
@@ -118,15 +147,20 @@ $('workspace-form').onsubmit = async event => {
   event.preventDefault();
   if (ui.changing || ui.stale) return;
   const action = ui.workspaceAction;
-  const name = action === 'use' ? ui.destination : $('workspace-name').value.trim().normalize('NFC');
+  const input = $('workspace-name');
+  const value = input.value.normalize('NFC');
+  if (action === 'reset' && value !== state.workspace) return;
+  const name = action === 'use' ? ui.destination : action === 'reset' ? value : value.trim();
   ui.changing = true;
+  input.readOnly = true;
   $('workspace-submit').disabled = $('workspace-cancel').disabled = true;
   writeAvailability();
   try {
-    await post('/api/workspace', {action, name});
+    await post('/api/workspace', {action, name, revision: ui.revision});
     reloadWorkspace();
   } catch (error) {
     ui.changing = false;
+    input.readOnly = false;
     $('workspace-submit').disabled = $('workspace-cancel').disabled = false;
     $('workspace-error').textContent = error.message;
     writeAvailability();
@@ -456,4 +490,8 @@ act(async () => {
   await refreshOverview();
   await route();
   await pollJob();
+  if (history.state?.reset === state.workspace) {
+    history.replaceState(null, '');
+    if (!ui.job.status) status('工作区「' + state.workspace + '」已还原，可以重新采集文献。');
+  }
 });

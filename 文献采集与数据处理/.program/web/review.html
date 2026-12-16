@@ -40,11 +40,18 @@
   .workspace select { max-width: min(19rem, 65vw); min-width: 9rem; color: #193c35; font-weight: 600; }
   .workspace button { background: transparent; color: #f3faf6; border-color: #ffffff55; padding-inline: .8rem; }
   .workspace button:hover { background: #ffffff18; }
+  #workspace-reset { color: #ffddd0; border-color: #f5ae9588; }
+  #workspace-reset:not(:disabled):hover { background: #83382c; }
   .workspace :focus-visible { outline-color: #d4e7df; }
   dialog { width: min(30rem, 94vw); padding: 1.5rem; color: inherit; border: none; border-radius: .8rem; box-shadow: 0 16px 50px #193c3533; overflow-wrap: anywhere; }
   dialog::backdrop { background: #0c231e73; }
   dialog h2 { font-size: 1.22rem; }
   dialog .row { justify-content: end; margin: 1rem 0 0; }
+  #workspace-dialog.reset #workspace-note { color: #912d23; background: #fff1ed; padding: .75rem; border-radius: .45rem; }
+  #workspace-dialog.reset #workspace-submit { background: #a33025; border-color: #a33025; }
+  #reset-counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: .45rem; text-align: center; }
+  #reset-counts div { padding: .45rem .1rem; background: #f0f4f2; border-radius: .4rem; }
+  #reset-counts strong { display: block; color: #193c35; font-size: 1.2rem; }
   #workspace-error:empty { display: none; }
   #workspace-stale { background: #fff1d8; color: #673c0e; padding: .6rem clamp(1rem, 4vw, 3rem); }
   .stages { display: flex; gap: .3rem; flex-wrap: wrap; margin-top: .9rem; }
@@ -80,6 +87,7 @@
   @media(max-width: 800px) { .collection-grid { grid-template-columns: 1fr; } }
   @media(max-width: 620px) { .review-grid { grid-template-columns: 1fr; } .stages a { padding-inline: .65rem; } }
   @media(max-width: 520px) { .workspace { width: 100%; } .workspace select { flex: 1; min-width: 5rem; } .workspace button { padding-inline: .45rem; } }
+  @media(max-width: 370px) { .workspace { display: grid; grid-template-columns: repeat(3, 1fr); } .workspace select { grid-column: span 2; width: 100%; } }
 </style>
 <header>
   <div class="identity">
@@ -89,6 +97,7 @@
       <select id="workspace" title="切换工作区" data-write disabled></select>
       <button type="button" id="workspace-new" data-write disabled>新建</button>
       <button type="button" id="workspace-rename" data-write disabled>重命名</button>
+      <button type="button" id="workspace-reset" title="还原当前工作区" data-write disabled>还原</button>
     </div>
   </div>
   <nav class="stages" aria-label="处理阶段">
@@ -101,8 +110,13 @@
   <form id="workspace-form" autocomplete="off">
     <h2 id="workspace-title"></h2>
     <p id="workspace-note"></p>
+    <div id="reset-details" hidden>
+      <div id="reset-counts" class="quiet"></div>
+      <p class="quiet">将移除文献库中的记录、文献采集/pdfs 目录中的全部 PDF（含补充材料）、提取缓存、人工复核记录、清洗结果及待复核清单，包括两份导出 CSV。</p>
+      <p class="quiet">保留工作区名称、其他工作区、采集配置和工作区外的原文件。</p>
+    </div>
     <div id="workspace-input">
-      <label>工作区名称<input id="workspace-name" maxlength="64" required placeholder="例如 镍基超导" aria-describedby="workspace-hint"></label>
+      <label><span id="workspace-label">工作区名称</span><input id="workspace-name" maxlength="64" required placeholder="例如 镍基超导" aria-describedby="workspace-hint" autocapitalize="off" spellcheck="false"></label>
       <p class="quiet" id="workspace-hint">以中文、字母或数字开头，可含下划线和连字符，最多 64 个字符。</p>
     </div>
     <p class="quiet">操作后将刷新页面，未提交的表单内容会清空。</p>

@@ -14,7 +14,7 @@ from time import monotonic
 from urllib.parse import parse_qs, quote, urlsplit
 
 from workbench import (BusyError, EXPORTS, JOB_LABELS, Tasks, WorkspaceChanged, clean_view,
-                       collection_defaults, collection_view, counts, initialize_library)
+                       collection_defaults, collection_view, counts, initialize_library, reset_preview)
 from workflow import DATABASE, connect, file_path, file_rows, load, pack
 from workspaces import access, names
 from 文献采集.library import REQUIRED_API_KEYS, import_pdf, import_records
@@ -165,6 +165,8 @@ def handler_for(root, *, pages=None, tasks=None):
                         self.reply(path.read_bytes(), kind="text/csv; charset=utf-8", attachment=name)
                         return
                     with connect(root / DATABASE) as db:
+                        if route == "/api/workspace/reset-preview":
+                            return self.json_reply(reset_preview(root, db))
                         if route == "/api/overview":
                             return self.json_reply({"workspace": root.name, "workspaces": names(tasks.project),
                                                     "session": tasks.session, "counts": counts(db),
@@ -255,7 +257,7 @@ def handler_for(root, *, pages=None, tasks=None):
                 if not isinstance(data, dict):
                     raise ValueError("请输入 JSON 对象")
                 if route == "/api/workspace":
-                    name = tasks.change_workspace(session, data.get("action"), data.get("name"))
+                    name = tasks.change_workspace(session, data.get("action"), data.get("name"), data.get("revision"))
                     return self.json_reply({"workspace": name})
                 with tasks.reading(session) as root:
                     if route == "/api/job":

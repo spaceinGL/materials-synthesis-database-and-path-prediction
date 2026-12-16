@@ -1,13 +1,14 @@
 """工作区目录、旧版迁移与当前选择。网页和命令行共用这些操作。"""
 
 import re
+import shutil
 import sqlite3
 import unicodedata
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from pathlib import Path
-from tempfile import NamedTemporaryFile, TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory, mkdtemp
 
-from workflow import DATABASE, connect
+from workflow import DATABASE, connect, stable_id
 
 DEFAULT_WORKSPACE = "default"
 WORKSPACE_DIR = "workspace"
@@ -96,6 +97,78 @@ def init_database(root):
     state.mkdir(exist_ok=True)
     with connect(check_path(root / DATABASE), create=True):
         pass
+
+
+# 只处理各阶段约定的文件。旧版题录若留在原处，启动空库时会被再次导入。
+STAGE_FILES = {
+    "文献采集": {"assets.jsonl", "candidates.jsonl", "query_log.jsonl", "manifest.jsonl"},
+    "字段提取": {"pages.jsonl", "page_hints.jsonl", "parse_errors.jsonl", "extracted.jsonl",
+                 "blocks.auto.jsonl", "blocks.review.jsonl", "blocks.auto.evidence.jsonl"},
+    "数据清洗": {"清洗结果.csv", "待复核.csv", "cleaned_candidates.jsonl", "review_queue.jsonl"},
+}
+
+
+def reset_snapshot(root):
+    """仅从固定目录收集待移除文件，不接受请求或题录中提供的路径。"""
+    files = []
+    for folder, filenames in STAGE_FILES.items():
+        directory = check_path(root / folder)
+        if directory.exists():
+            files.extend(path for path in directory.iterdir() if path.name.removesuffix(".part") in filenames)
+    for folder in ("pdfs", "search_raw"):
+        directory = check_path(root / "文献采集" / folder)
+        if not directory.exists():
+            continue
+        # 显式列目录，让读权限错误中止还原，避免漏掉磁盘文件却清空了数据库。
+        for path in directory.iterdir():
+            if folder == "pdfs" and path.suffix.lower() in {".pdf", ".part"}:
+                files.append(path)
+            if folder == "search_raw" and re.fullmatch(r"query-\d+-page-\d+\.jsonl(?:\.part)?", path.name):
+                files.append(path)
+    metadata = []
+    for path in [root / DATABASE, *sorted(files)]:
+        if not check_path(path).is_file():
+            raise ValueError(f"工作区文件异常，请先检查 {path.name}")
+        info = path.stat()
+        metadata.append((path.relative_to(root).as_posix(), info.st_ino, info.st_size, info.st_mtime_ns))
+    return files, stable_id(root.name, metadata)
+
+
+def reset_workspace(root, confirmation, revision):
+    """调用者持有独占锁。先暂存输出，最后原子替换数据库，替换失败则放回原文件。"""
+    if confirmation != root.name:
+        raise ValueError("请输入完整的当前工作区名称")
+    files, current = reset_snapshot(root)
+    if revision != current:
+        raise ValueError("工作区内容已变化，请取消后重新点击「还原」核对数据")
+    database = root / DATABASE
+    if any(database.parent.glob(database.name + "-*")):
+        raise ValueError("数据库仍有临时文件，请关闭其他程序并检查数据库后再试")
+
+    staged = Path(mkdtemp(dir=root.parent, prefix=".reset-"))
+    moved = []
+    try:
+        init_database(staged)
+        for source in files:
+            dest = staged / source.relative_to(root)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            source.rename(dest)
+            moved.append((source, dest))
+        (staged / DATABASE).replace(database)
+    except BaseException:
+        # 若回滚也因磁盘错误中断，保留暂存目录供恢复。
+        for source, dest in reversed(moved):
+            dest.rename(source)
+        shutil.rmtree(staged)
+        raise
+
+    for folder in ("文献采集/pdfs", "文献采集/search_raw", *STAGE_FILES):
+        with suppress(OSError):
+            (root / folder).rmdir()  # 仅移除空目录，保留使用者另存的文件。
+    try:
+        shutil.rmtree(staged)
+    except OSError:
+        return f"工作区已还原，部分旧文件未能删除，请检查 {staged}"
 
 
 def migrate_layout(project):

@@ -9,7 +9,8 @@ from uuid import uuid4
 from cli import (API_KEYS, DEFAULTS, choose_document, import_link, normalize_settings, replay,
                  resolve_doc, start_run, use_api_keys, workflow)
 from workflow import DATABASE, connect, load
-from workspaces import access, current_workspace, manage_workspaces, open_workspace
+from workspaces import (access, current_workspace, manage_workspaces, open_workspace,
+                        reset_snapshot, reset_workspace)
 from 文献采集.library import PUBLICATION_TYPES, doi_lookup, fetch_document, fulltext_summary, has_main, migrate_v1
 from 字段提取.processing import fields, process_files
 from 数据清洗.report import queue, rebuild
@@ -43,11 +44,12 @@ class Tasks:
 
     def bind(self, root):
         self.root = root
-        self.identity = root.stat()
+        self.identity = (root / DATABASE).stat().st_ino
         self.session = uuid4().hex
 
     def check(self, session):
-        if session != self.session or not self.root.exists() or self.root.stat().st_ino != self.identity.st_ino:
+        database = self.root / DATABASE
+        if session != self.session or not database.exists() or database.stat().st_ino != self.identity:
             raise WorkspaceChanged()
         return open_workspace(self.project, self.root.name)
 
@@ -55,7 +57,7 @@ class Tasks:
     def reading(self, session, *, fresh_page=False):
         with access(self.project):
             if fresh_page:
-                # 另一个命令行进程可能已重命名空闲工作台的目录。仅新页面可以重新绑定。
+                # 其他进程可能已重命名或还原工作区。仅新页面可以重新绑定。
                 try:
                     self.check(self.session)
                 except WorkspaceChanged:
@@ -65,19 +67,24 @@ class Tasks:
                 session = self.session
             yield self.check(session)
 
-    def change_workspace(self, session, action, name):
-        if action not in ("new", "use", "rename"):
+    def change_workspace(self, session, action, name, revision=None):
+        if action not in ("new", "use", "rename", "reset"):
             raise ValueError("未知的工作区操作")
         with self.writing(), access(self.project, exclusive=True):
             original = self.check(session)
+            warning = None
             if action == "use":
                 initialize_library(open_workspace(self.project, name))
-            if action == "rename":
+            if action == "reset":
+                # 输入的名称只用于确认，不能用它选择清空目标。
+                root = original
+                warning = reset_workspace(root, name, revision)
+            elif action == "rename":
                 root = manage_workspaces(self.project, action, original.name, name)
             else:
                 root = manage_workspaces(self.project, action, name)
             with self.state_lock:
-                self.latest = {}
+                self.latest = {"status": "error", "message": warning} if warning else {}
                 self.bind(root)
             return root.name
 
@@ -238,6 +245,16 @@ def counts(db):
                                      (SELECT count(*) FROM files) AS files,
                                      (SELECT count(*) FROM extracted) AS extracted,
                                      (SELECT count(*) FROM cleaned) AS cleaned""").fetchone())
+
+
+def reset_preview(root, db):
+    db.execute("BEGIN")
+    totals = counts(db)
+    totals.update(db.execute("""SELECT (SELECT count(*) FROM runs) AS runs,
+                                       (SELECT count(*) FROM annotations) AS annotations""").fetchone())
+    files, revision = reset_snapshot(root)
+    totals["pdfs"] = sum(path.suffix.lower() == ".pdf" for path in files)
+    return {"counts": totals, "revision": revision}
 
 
 def collection_view(db, root, selected):

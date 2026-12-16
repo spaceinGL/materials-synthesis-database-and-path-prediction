@@ -1,0 +1,354 @@
+{
+  "usage": "仅用于结构和清洗对照。数据来自附件示例，未核对原论文，不可直接作为实验事实入库。",
+  "source": "科学文献结构化数据库搭建操作指南.md · 结构化数据示例",
+  "source_markdown_sha256": "a0ebd3bd2fbd6890720e2370bafc489f312c0a2c3b36ca7ab0c9fc007a451323",
+  "scope": "section1，4 个样品的 20 项性能观测。保留原始单位、测试条件及示例 JSON 路径。图号仅沿用示例，不能替代原文证据。",
+  "mapping_note": "upper_critical_field 是拟新增字段。当前工作台复核表单中的 conditions 为文本，本例将结构化对象按键排序并序列化后交给现有清洗函数。",
+  "comparison": "仅对已登记的 Tc 和 Jc 模拟同一样品共用实验及测量步骤编号。两个版本只改变是否传入 conditions，统计触发多值告警的组数与行数。",
+  "comparison_results": {
+    "without_conditions": {
+      "observations": 16,
+      "conflict_groups": 8,
+      "flagged_rows": 16
+    },
+    "with_conditions": {
+      "observations": 16,
+      "conflict_groups": 0,
+      "flagged_rows": 0
+    }
+  },
+  "observations": [
+    {
+      "source_pointer": "/section1/Tc/0",
+      "material": "MgB2",
+      "sample_id": "D1",
+      "field_in_guide": "Tc",
+      "field": "critical_temperature",
+      "field_registered": true,
+      "raw_value": "37.6",
+      "unit_raw": "K",
+      "conditions": {
+        "magnetic_field": "0 T",
+        "measurement": "resistivity",
+        "criterion": "offset"
+      },
+      "figure": null,
+      "status": "demo_only"
+    },
+    {
+      "source_pointer": "/section1/Tc/1",
+      "material": "MgB2",
+      "sample_id": "D2",
+      "field_in_guide": "Tc",
+      "field": "critical_temperature",
+      "field_registered": true,
+      "raw_value": "38.6",
+      "unit_raw": "K",
+      "conditions": {
+        "magnetic_field": "0 T",
+        "measurement": "resistivity",
+        "criterion": "offset"
+      },
+      "figure": null,
+      "status": "demo_only"
+    },
+    {
+      "source_pointer": "/section1/Tc/2",
+      "material": "MgB2",
+      "sample_id": "D3",
+      "field_in_guide": "Tc",
+      "field": "critical_temperature",
+      "field_registered": true,
+      "raw_value": "37.6",
+      "unit_raw": "K",
+      "conditions": {
+        "magnetic_field": "0 T",
+        "measurement": "resistivity",
+        "criterion": "offset"
+      },
+      "figure": null,
+      "status": "demo_only"
+    },
+    {
+      "source_pointer": "/section1/Tc/3",
+      "material": "MgB2",
+      "sample_id": "D4",
+      "field_in_guide": "Tc",
+      "field": "critical_temperature",
+      "field_registered": true,
+      "raw_value": "37.6",
+      "unit_raw": "K",
+      "conditions": {
+        "magnetic_field": "0 T",
+        "measurement": "resistivity",
+        "criterion": "offset"
+      },
+      "figure": null,
+      "status": "demo_only"
+    },
+    {
+      "source_pointer": "/section1/Tc/4",
+      "material": "MgB2",
+      "sample_id": "D1",
+      "field_in_guide": "Tc",
+      "field": "critical_temperature",
+      "field_registered": true,
+      "raw_value": "38",
+      "unit_raw": "K",
+      "conditions": {
+        "magnetic_field": "2 mT",
+        "measurement": "magnetic moment",
+        "criterion": "onset"
+      },
+      "figure": "Fig. 11(A)",
+      "status": "demo_only"
+    },
+    {
+      "source_pointer": "/section1/Tc/5",
+      "material": "MgB2",
+      "sample_id": "D2",
+      "field_in_guide": "Tc",
+      "field": "critical_temperature",
+      "field_registered": true,
+      "raw_value": "39",
+      "unit_raw": "K",
+      "conditions": {
+        "magnetic_field": "2 mT",
+        "measurement": "magnetic moment",
+        "criterion": "onset"
+      },
+      "figure": "Fig. 11(A)",
+      "status": "demo_only"
+    },
+    {
+      "source_pointer": "/section1/Tc/6",
+      "material": "MgB2",
+      "sample_id": "D3",
+      "field_in_guide": "Tc",
+      "field": "critical_temperature",
+      "field_registered": true,
+      "raw_value": "38.75",
+      "unit_raw": "K",
+      "conditions": {
+        "magnetic_field": "2 mT",
+        "measurement": "magnetic moment",
+        "criterion": "onset"
+      },
+      "figure": "Fig. 11(A)",
+      "status": "demo_only"
+    },
+    {
+      "source_pointer": "/section1/Tc/7",
+      "material": "MgB2",
+      "sample_id": "D4",
+      "field_in_guide": "Tc",
+      "field": "critical_temperature",
+      "field_registered": true,
+      "raw_value": "38.25",
+      "unit_raw": "K",
+      "conditions": {
+        "magnetic_field": "2 mT",
+        "measurement": "magnetic moment",
+        "criterion": "onset"
+      },
+      "figure": "Fig. 11(A)",
+      "status": "demo_only"
+    },
+    {
+      "source_pointer": "/section1/Jc/0",
+      "material": "MgB2",
+      "sample_id": "D1",
+      "field_in_guide": "Jc",
+      "field": "critical_current_density",
+      "field_registered": true,
+      "raw_value": "3 x 10^5",
+      "unit_raw": "A cm^{-2}",
+      "conditions": {
+        "temperature": "20 K",
+        "magnetic_field": "0 T"
+      },
+      "figure": "Fig. 11(B)",
+      "status": "demo_only"
+    },
+    {
+      "source_pointer": "/section1/Jc/1",
+      "material": "MgB2",
+      "sample_id": "D1",
+      "field_in_guide": "Jc",
+      "field": "critical_current_density",
+      "field_registered": true,
+      "raw_value": "8.6",
+      "unit_raw": "A cm^{-2}",
+      "conditions": {
+        "temperature": "20 K",
+        "magnetic_field": "4 T"
+      },
+      "figure": "Fig. 11(B)",
+      "status": "demo_only"
+    },
+    {
+      "source_pointer": "/section1/Jc/2",
+      "material": "MgB2",
+      "sample_id": "D2",
+      "field_in_guide": "Jc",
+      "field": "critical_current_density",
+      "field_registered": true,
+      "raw_value": "5.2 x 10^5",
+      "unit_raw": "A cm^{-2}",
+      "conditions": {
+        "temperature": "20 K",
+        "magnetic_field": "0 T"
+      },
+      "figure": "Fig. 11(B)",
+      "status": "demo_only"
+    },
+    {
+      "source_pointer": "/section1/Jc/3",
+      "material": "MgB2",
+      "sample_id": "D2",
+      "field_in_guide": "Jc",
+      "field": "critical_current_density",
+      "field_registered": true,
+      "raw_value": "113.8",
+      "unit_raw": "A cm^{-2}",
+      "conditions": {
+        "temperature": "20 K",
+        "magnetic_field": "4 T"
+      },
+      "figure": "Fig. 11(B)",
+      "status": "demo_only"
+    },
+    {
+      "source_pointer": "/section1/Jc/4",
+      "material": "MgB2",
+      "sample_id": "D3",
+      "field_in_guide": "Jc",
+      "field": "critical_current_density",
+      "field_registered": true,
+      "raw_value": "3.1 x 10^5",
+      "unit_raw": "A cm^{-2}",
+      "conditions": {
+        "temperature": "20 K",
+        "magnetic_field": "0 T"
+      },
+      "figure": "Fig. 11(B)",
+      "status": "demo_only"
+    },
+    {
+      "source_pointer": "/section1/Jc/5",
+      "material": "MgB2",
+      "sample_id": "D3",
+      "field_in_guide": "Jc",
+      "field": "critical_current_density",
+      "field_registered": true,
+      "raw_value": "173.5",
+      "unit_raw": "A cm^{-2}",
+      "conditions": {
+        "temperature": "20 K",
+        "magnetic_field": "4 T"
+      },
+      "figure": "Fig. 11(B)",
+      "status": "demo_only"
+    },
+    {
+      "source_pointer": "/section1/Jc/6",
+      "material": "MgB2",
+      "sample_id": "D4",
+      "field_in_guide": "Jc",
+      "field": "critical_current_density",
+      "field_registered": true,
+      "raw_value": "7.3 x 10^5",
+      "unit_raw": "A cm^{-2}",
+      "conditions": {
+        "temperature": "20 K",
+        "magnetic_field": "0 T"
+      },
+      "figure": "Fig. 11(B)",
+      "status": "demo_only"
+    },
+    {
+      "source_pointer": "/section1/Jc/7",
+      "material": "MgB2",
+      "sample_id": "D4",
+      "field_in_guide": "Jc",
+      "field": "critical_current_density",
+      "field_registered": true,
+      "raw_value": "1.1 x 10^4",
+      "unit_raw": "A cm^{-2}",
+      "conditions": {
+        "temperature": "20 K",
+        "magnetic_field": "4 T"
+      },
+      "figure": "Fig. 11(B)",
+      "status": "demo_only"
+    },
+    {
+      "source_pointer": "/section1/Hc2/0",
+      "material": "MgB2",
+      "sample_id": "D1",
+      "field_in_guide": "Hc2",
+      "field": "upper_critical_field",
+      "field_registered": false,
+      "raw_value": "8.6",
+      "unit_raw": "T",
+      "conditions": {
+        "temperature": "20 K",
+        "measurement": "resistivity",
+        "criterion": "from 90% of rho_40K"
+      },
+      "figure": "Fig. 10(B)",
+      "status": "demo_only"
+    },
+    {
+      "source_pointer": "/section1/Hc2/1",
+      "material": "MgB2",
+      "sample_id": "D2",
+      "field_in_guide": "Hc2",
+      "field": "upper_critical_field",
+      "field_registered": false,
+      "raw_value": "8.3",
+      "unit_raw": "T",
+      "conditions": {
+        "temperature": "20 K",
+        "measurement": "resistivity",
+        "criterion": "from 90% of rho_40K"
+      },
+      "figure": "Fig. 10(B)",
+      "status": "demo_only"
+    },
+    {
+      "source_pointer": "/section1/Hc2/2",
+      "material": "MgB2",
+      "sample_id": "D3",
+      "field_in_guide": "Hc2",
+      "field": "upper_critical_field",
+      "field_registered": false,
+      "raw_value": "8.3",
+      "unit_raw": "T",
+      "conditions": {
+        "temperature": "20 K",
+        "measurement": "resistivity",
+        "criterion": "from 90% of rho_40K"
+      },
+      "figure": "Fig. 10(B)",
+      "status": "demo_only"
+    },
+    {
+      "source_pointer": "/section1/Hc2/3",
+      "material": "MgB2",
+      "sample_id": "D4",
+      "field_in_guide": "Hc2",
+      "field": "upper_critical_field",
+      "field_registered": false,
+      "raw_value": "9.7",
+      "unit_raw": "T",
+      "conditions": {
+        "temperature": "20 K",
+        "measurement": "resistivity",
+        "criterion": "from 90% of rho_40K"
+      },
+      "figure": "Fig. 10(B)",
+      "status": "demo_only"
+    }
+  ]
+}

@@ -16,8 +16,10 @@ from pypdf import PdfWriter
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from web.review import server
+from workbench import Tasks, WorkspaceChanged, initialize_library
 from workflow import DATABASE, connect
-from workspaces import access, current_workspace, manage_workspaces, names, open_workspace, prepare
+from workspaces import (access, current_workspace, manage_workspaces, names, open_workspace, prepare,
+                        reset_snapshot, reset_workspace)
 
 
 class Project(unittest.TestCase):
@@ -99,6 +101,35 @@ class LayoutTests(Project):
             open_workspace(self.project, "default")
         self.assertFalse((root / DATABASE).exists())
 
+    def test_reset_rolls_back_outputs_if_database_replacement_fails(self):
+        prepare(self.project)
+        root = open_workspace(self.project, "default")
+        with connect(root / DATABASE) as db:
+            db.execute("INSERT INTO documents(id) VALUES ('keep')")
+        paths = [root / "文献采集/pdfs/test.pdf", root / "数据清洗/清洗结果.csv"]
+        for path in paths:
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b"keep")
+        with access(self.project, exclusive=True):
+            _, revision = reset_snapshot(root)
+            with patch.object(Path, "replace", side_effect=OSError("替换失败")), self.assertRaises(OSError):
+                reset_workspace(root, "default", revision)
+        with connect(root / DATABASE) as db:
+            self.assertEqual(db.execute("SELECT id FROM documents").fetchone()[0], "keep")
+        for path in paths:
+            self.assertEqual(path.read_bytes(), b"keep")
+        self.assertFalse(list(self.base.glob(".reset-*")))
+
+    def test_reset_refuses_symlink(self):
+        prepare(self.project)
+        root = open_workspace(self.project, "default")
+        outside = self.project / "extracted.jsonl"
+        outside.write_bytes(b"keep")
+        (root / "字段提取").symlink_to(self.project, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            reset_snapshot(root)
+        self.assertEqual(outside.read_bytes(), b"keep")
+
     def test_failed_creation_and_unrelated_directories(self):
         prepare(self.project)
         (self.base / "我的导出文件").mkdir()
@@ -157,7 +188,7 @@ class BrowserTests(Project):
             time.sleep(0.03)
         self.fail("后台任务超时")
 
-    def test_workspace_boundaries(self):
+    def populate(self):
         data = io.BytesIO()
         writer = PdfWriter()
         writer.add_blank_page(width=300, height=300)
@@ -169,6 +200,10 @@ class BrowserTests(Project):
                      "locator": "Table 1", "field": "temperature", "value": "900", "unit": "°C",
                      "reason": "测试"})
         self.job("clean")
+        return file, data
+
+    def test_workspace_boundaries(self):
+        file, data = self.populate()
         first = self.session
         self.request("/api/workspace", {"action": "new", "name": "workspace2"})
         self.assertFalse(any(self.overview("workspace2").values()))
@@ -190,6 +225,78 @@ class BrowserTests(Project):
             self.assertTrue(self.request(route, body, 409, first)["stale"])
         self.request("/api/job", {"kind": "clean"}, 409, session="")
         self.assertEqual(current_workspace(self.project), "保留数据")
+
+    def test_reset_clears_three_stages_and_invalidates_old_pages(self):
+        other = self.change("new", "其他")
+        with connect(other / DATABASE) as db:
+            db.execute("INSERT INTO documents(id) VALUES ('keep')")
+        root = self.change("use", "default")
+        self.populate()
+        with connect(root / DATABASE) as db:
+            db.execute("INSERT INTO runs(settings,status) VALUES ('{}','done')")
+        other_server = Tasks(root)
+        legacy = ["文献采集/candidates.jsonl", "文献采集/assets.jsonl", "文献采集/search_raw/query-1-page-1.jsonl",
+                  "字段提取/pages.jsonl", "字段提取/blocks.review.jsonl", "数据清洗/review_queue.jsonl"]
+        for rel in legacy:
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('{"doc_id":"legacy","status":"missing"}', encoding="utf-8")
+        notes = root / "数据清洗/我的笔记.csv"
+        notes.write_bytes(b"keep")
+        first = self.session
+        preview = self.request("/api/workspace/reset-preview")
+        for key in ("documents", "pdfs", "runs", "annotations", "extracted", "cleaned"):
+            self.assertEqual(preview["counts"][key], 1, key)
+        self.request("/api/workspace", {"action": "reset", "name": "default", "revision": preview["revision"]})
+        self.assertTrue(self.request("/api/job", {"kind": "clean"}, 409, first)["stale"])
+        with self.assertRaises(WorkspaceChanged):
+            other_server.check(other_server.session)
+        self.assertEqual(current_workspace(self.project), "default")
+        self.assertFalse(any(self.overview("default").values()))
+        self.assertNotEqual(self.session, first)
+        self.assertEqual(self.request("/api/job"), {})
+        self.assertEqual(self.request("/api/library")["files"], [])
+        for table in ("results", "issues"):
+            self.request("/api/export?table=" + table, status=404)
+        self.assertFalse(list(self.base.glob(".reset-*")))
+        self.assertEqual({p for p in root.rglob("*") if p.is_file()}, {root / DATABASE, notes})
+        self.assertEqual(notes.read_bytes(), b"keep")
+        prepare(self.project)
+        initialize_library(root)
+        with connect(root / DATABASE) as db:
+            for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'"):
+                self.assertEqual(db.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0], 0, table)
+        self.request("/api/import?name=again.csv", b"title\nNew\n")
+        self.assertEqual(self.overview("default")["documents"], 1)
+        with connect(other / DATABASE) as db:
+            self.assertEqual(db.execute("SELECT id FROM documents").fetchone()[0], "keep")
+
+    def test_reset_requires_current_name_fresh_preview_and_idle_workspace(self):
+        self.request("/api/workspace", {"action": "new", "name": "材料2"})
+        self.overview("材料2")
+        self.request("/api/import?name=test.csv", b"title\nTest\n")
+        revision = self.request("/api/workspace/reset-preview")["revision"]
+        reset = {"action": "reset", "name": "材料2", "revision": revision}
+        for changes in ({"name": "default"}, {"name": ""}, {"name": "材料2 "}, {"revision": None}):
+            self.request("/api/workspace", {**reset, **changes}, 400)
+        with self.server.tasks.writing():
+            self.request("/api/workspace", reset, 409)
+        with access(self.project):
+            self.request("/api/workspace", reset, 400)
+        self.request("/api/import?name=test.csv", b"title\nNew\n")
+        self.assertIn("内容已变化", self.request("/api/workspace", reset, 400)["error"])
+        self.assertEqual(self.overview("材料2")["documents"], 2)
+        reset["revision"] = self.request("/api/workspace/reset-preview")["revision"]
+        pdf = self.base / "材料2/文献采集/pdfs/附录.PDF"
+        pdf.parent.mkdir(parents=True)
+        pdf.write_bytes(b"extra")
+        self.assertIn("内容已变化", self.request("/api/workspace", reset, 400)["error"])
+        self.assertTrue(pdf.exists())
+        reset["revision"] = self.request("/api/workspace/reset-preview")["revision"]
+        self.request("/api/workspace", reset)
+        self.assertFalse(pdf.exists())
+        self.assertFalse(any(self.overview("材料2").values()))
+        self.assertEqual(current_workspace(self.project), "材料2")
 
     def test_running_job_rejects_switch(self):
         with self.server.tasks.writing():
